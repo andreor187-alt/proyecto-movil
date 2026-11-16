@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "927864167361",
+    "project_id": "fleamarket-riobamba",
+    "storage_bucket": "fleamarket-riobamba.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:927864167361:android:2db4ea9ed9e9bec1fbad40",
+        "android_client_info": {
+          "package_name": "com.espoch.fleamarket.flea_market"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBeYnOpQxpsOdBt1F74o8ObK_IMb72kEdY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
