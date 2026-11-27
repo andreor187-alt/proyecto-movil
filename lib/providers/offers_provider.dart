@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/service_offer_model.dart';
 import '../services/firestore_service.dart';
+import '../services/location_service.dart';
 
 class OffersProvider extends ChangeNotifier {
   final List<ServiceOffer> _offers = [
@@ -169,10 +170,15 @@ class OffersProvider extends ChangeNotifier {
   String _searchQuery = '';
   String? _selectedCategoryId;
   String? _selectedSector;
+  double? _maxPrice;
+  double? _maxDistanceKm;
 
   String get searchQuery => _searchQuery;
   String? get selectedCategoryId => _selectedCategoryId;
   String? get selectedSector => _selectedSector;
+  double? get maxPrice => _maxPrice;
+  double? get maxDistanceKm => _maxDistanceKm;
+  bool get hasAdvancedFilters => _maxPrice != null || _maxDistanceKm != null;
 
   List<ServiceOffer> get allOffers => List.unmodifiable(_offers);
 
@@ -192,6 +198,22 @@ class OffersProvider extends ChangeNotifier {
       // Filter by sector
       if (_selectedSector != null && !o.sectorName.contains(_selectedSector!)) {
         return false;
+      }
+
+      // Filter by max price
+      if (_maxPrice != null && o.priceRef > _maxPrice!) {
+        return false;
+      }
+
+      // Filter by max distance (GPS)
+      if (_maxDistanceKm != null) {
+        final distMeters = LocationService().calculateDistanceTo(o.latitude, o.longitude);
+        if (distMeters != null) {
+          final distKm = distMeters / 1000.0;
+          if (distKm > _maxDistanceKm!) {
+            return false;
+          }
+        }
       }
 
       // Filter by search query
@@ -230,10 +252,34 @@ class OffersProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setMaxPrice(double? price) {
+    _maxPrice = price;
+    notifyListeners();
+  }
+
+  void setMaxDistanceKm(double? distanceKm) {
+    _maxDistanceKm = distanceKm;
+    notifyListeners();
+  }
+
+  void setAdvancedFilters({double? maxPrice, double? maxDistanceKm}) {
+    _maxPrice = maxPrice;
+    _maxDistanceKm = maxDistanceKm;
+    notifyListeners();
+  }
+
+  void clearAdvancedFilters() {
+    _maxPrice = null;
+    _maxDistanceKm = null;
+    notifyListeners();
+  }
+
   void clearFilters() {
     _searchQuery = '';
     _selectedCategoryId = null;
     _selectedSector = null;
+    _maxPrice = null;
+    _maxDistanceKm = null;
     notifyListeners();
   }
 

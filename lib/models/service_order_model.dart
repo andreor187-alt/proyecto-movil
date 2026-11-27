@@ -21,6 +21,7 @@ class ServiceOrder {
   final String qrVerificationCode; // Unique token validated when scanned
   final bool isQrValidated;
   final bool clientReviewed;
+  final String? cancellationReason;
   final DateTime createdAt;
   final DateTime? completedAt;
 
@@ -40,6 +41,7 @@ class ServiceOrder {
     required this.qrVerificationCode,
     this.isQrValidated = false,
     this.clientReviewed = false,
+    this.cancellationReason,
     required this.createdAt,
     this.completedAt,
   });
@@ -60,6 +62,7 @@ class ServiceOrder {
     String? qrVerificationCode,
     bool? isQrValidated,
     bool? clientReviewed,
+    String? cancellationReason,
     DateTime? createdAt,
     DateTime? completedAt,
   }) {
@@ -79,6 +82,7 @@ class ServiceOrder {
       qrVerificationCode: qrVerificationCode ?? this.qrVerificationCode,
       isQrValidated: isQrValidated ?? this.isQrValidated,
       clientReviewed: clientReviewed ?? this.clientReviewed,
+      cancellationReason: cancellationReason ?? this.cancellationReason,
       createdAt: createdAt ?? this.createdAt,
       completedAt: completedAt ?? this.completedAt,
     );
@@ -101,6 +105,7 @@ class ServiceOrder {
       'qrVerificationCode': qrVerificationCode,
       'isQrValidated': isQrValidated,
       'clientReviewed': clientReviewed,
+      'cancellationReason': cancellationReason,
       'createdAt': createdAt.toIso8601String(),
       'completedAt': completedAt?.toIso8601String(),
     };
@@ -126,6 +131,7 @@ class ServiceOrder {
       qrVerificationCode: json['qrVerificationCode'] as String? ?? '',
       isQrValidated: json['isQrValidated'] as bool? ?? false,
       clientReviewed: json['clientReviewed'] as bool? ?? false,
+      cancellationReason: json['cancellationReason'] as String?,
       createdAt: DateTime.tryParse(json['createdAt'] ?? '') ?? DateTime.now(),
       completedAt: json['completedAt'] != null
           ? DateTime.tryParse(json['completedAt'])

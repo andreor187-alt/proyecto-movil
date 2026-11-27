@@ -197,4 +197,33 @@ class AdminProvider extends ChangeNotifier {
     buffer.writeln('Fin del documento oficial de auditoría.');
     return buffer.toString();
   }
+
+  /// Genera un informe en formato CSV estructurado (compatible con Excel / Hojas de cálculo)
+  String generateCsvReport({
+    required int totalUsers,
+    required int totalOffers,
+    required int completedOrders,
+  }) {
+    final now = DateTime.now();
+    final buffer = StringBuffer();
+    buffer.writeln('SECCION;PARAMETRO;VALOR;OBSERVACION');
+    buffer.writeln('ENCABEZADO;Plataforma;FleaMarket Riobamba;Servicios Ocasionales');
+    buffer.writeln('ENCABEZADO;Fecha Generacion;"${now.toIso8601String()}";Riobamba - Ecuador');
+    buffer.writeln('ENCABEZADO;Institucion;ESPOCH - FIE;Computacion Movil');
+    buffer.writeln('ENCABEZADO;Responsable;Administracion FleaMarket;Validado');
+    buffer.writeln('METRICAS;Usuarios Registrados;$totalUsers;Clientes y Prestadores');
+    buffer.writeln('METRICAS;Ofertas Activas;$totalOffers;Sectores de Riobamba');
+    buffer.writeln('METRICAS;Servicios Validados QR;$completedOrders;Completados exitosamente');
+    buffer.writeln('METRICAS;Denuncias Totales;${_reports.length};Comunidad');
+    buffer.writeln('METRICAS;Denuncias Pendientes;${pendingReports.length};Revision requerida');
+    buffer.writeln('');
+    buffer.writeln('AUDITORIA_ID;FECHA;ACCION;OBJETIVO_AFECTADO;ADMIN_RESPONSABLE;DETALLES');
+    for (final log in _auditLogs) {
+      final safeTarget = log.target.replaceAll(';', ',');
+      final safeDetails = log.details.replaceAll(';', ',');
+      final safeAdmin = log.adminName.replaceAll(';', ',');
+      buffer.writeln('${log.id};"${log.timestamp.toIso8601String()}";"${log.action}";"$safeTarget";"$safeAdmin";"$safeDetails"');
+    }
+    return buffer.toString();
+  }
 }

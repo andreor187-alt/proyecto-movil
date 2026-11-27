@@ -239,6 +239,38 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Envía un correo de recuperación de contraseña con Firebase Authentication
+  Future<bool> sendPasswordReset(String email) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await FirebaseAuthService().sendPasswordResetEmail(email: email.trim());
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } on fb.FirebaseAuthException catch (e) {
+      debugPrint('[AuthProvider] Password reset error: ${e.code} - ${e.message}');
+      if (e.code == 'user-not-found') {
+        _errorMessage = 'No existe una cuenta registrada con este correo electrónico.';
+      } else if (e.code == 'invalid-email') {
+        _errorMessage = 'El formato del correo electrónico no es válido.';
+      } else {
+        _errorMessage = e.message ?? 'Error al enviar correo de recuperación.';
+      }
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      debugPrint('[AuthProvider] Error general en reset de contraseña: $e');
+      _errorMessage = 'Error de conexión. Inténtalo nuevamente.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// Actualiza los datos del perfil del usuario (nombre, teléfono, biografía, foto)
   Future<bool> updateProfile({
     required String name,

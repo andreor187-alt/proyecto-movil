@@ -135,6 +135,131 @@ class _ClientOrdersScreenState extends State<ClientOrdersScreen> {
     }
   }
 
+  void _showCancelOrderDialog(ServiceOrder order) {
+    final reasonController = TextEditingController();
+    bool isCancelling = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: Colors.redAccent,
+                    radius: 18,
+                    child: Icon(Icons.warning_amber_rounded, color: Colors.white, size: 22),
+                  ),
+                  SizedBox(width: 10),
+                  Text('Cancelar Pedido', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '¿Estás seguro de cancelar el servicio "${order.offerTitle}" acordado con ${order.providerName}?',
+                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Indica el motivo de la cancelación. Se notificará en tiempo real al prestador:',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: reasonController,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        hintText: 'Ej. Inconveniente de horario / Ya no requiero el servicio',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isCancelling ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Volver'),
+                ),
+                ElevatedButton(
+                  onPressed: isCancelling
+                      ? null
+                      : () async {
+                          final reason = reasonController.text.trim();
+                          if (reason.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Por favor escribe el motivo de la cancelación.'),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                            return;
+                          }
+
+                          setDialogState(() {
+                            isCancelling = true;
+                          });
+
+                          final ordersProv = Provider.of<OrdersProvider>(context, listen: false);
+                          final auth = Provider.of<AuthProvider>(context, listen: false);
+                          final clientName = auth.currentUser?.name ?? order.clientName;
+
+                          final ok = await ordersProv.cancelOrder(
+                            orderId: order.id,
+                            reason: reason,
+                            cancelledByName: clientName,
+                            isCancelledByClient: true,
+                          );
+
+                          if (!mounted) return;
+                          if (dialogCtx.mounted) {
+                            Navigator.pop(dialogCtx);
+                          }
+
+                          if (ok) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Row(
+                                  children: [
+                                    Icon(Icons.check_circle, color: Colors.white),
+                                    SizedBox(width: 8),
+                                    Text('Pedido cancelado y prestador notificado.'),
+                                  ],
+                                ),
+                                backgroundColor: Colors.orange,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: isCancelling
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Confirmar Cancelación'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
@@ -346,16 +471,73 @@ class _ClientOrdersScreenState extends State<ClientOrdersScreen> {
             // Action based on status
             if (order.status == ServiceOrderStatus.enProgreso) ...[
               const Divider(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () => _scanQr(order),
-                  icon: const Icon(Icons.qr_code_scanner, color: Colors.white),
-                  label: const Text('Escanear QR para Validar Conformidad'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _scanQr(order),
+                      icon: const Icon(Icons.qr_code_scanner, color: Colors.white, size: 18),
+                      label: const Text('Escanear QR', style: TextStyle(fontSize: 13)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
                   ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => _showCancelOrderDialog(order),
+                    icon: const Icon(Icons.cancel_outlined, color: Colors.red, size: 18),
+                    label: const Text('Cancelar', style: TextStyle(color: Colors.red, fontSize: 13)),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Colors.red),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ] else if (order.status == ServiceOrderStatus.pendiente) ...[
+              const Divider(height: 16),
+              OutlinedButton.icon(
+                onPressed: () => _showCancelOrderDialog(order),
+                icon: const Icon(Icons.cancel_outlined, color: Colors.red, size: 18),
+                label: const Text('Cancelar Pedido', style: TextStyle(color: Colors.red)),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: Colors.red),
+                  minimumSize: const Size.fromHeight(42),
+                ),
+              ),
+            ] else if (order.status == ServiceOrderStatus.cancelado) ...[
+              const Divider(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.red.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.cancel, size: 16, color: Colors.red),
+                        SizedBox(width: 6),
+                        Text(
+                          'Servicio Cancelado',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red),
+                        ),
+                      ],
+                    ),
+                    if (order.cancellationReason != null && order.cancellationReason!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Motivo: "${order.cancellationReason}"',
+                        style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.red.shade900),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ] else if (order.status == ServiceOrderStatus.completado) ...[

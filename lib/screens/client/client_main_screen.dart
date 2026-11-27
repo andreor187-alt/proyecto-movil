@@ -11,6 +11,7 @@ import '../../widgets/offer_card.dart';
 import 'offer_detail_screen.dart';
 import 'client_orders_screen.dart';
 import '../profile/edit_profile_screen.dart';
+import '../../services/location_service.dart';
 
 class ClientMainScreen extends StatefulWidget {
   const ClientMainScreen({super.key});
@@ -36,6 +37,251 @@ class _ClientMainScreenState extends State<ClientMainScreen> {
       MaterialPageRoute(
         builder: (_) => OfferDetailScreen(offer: offer),
       ),
+    );
+  }
+
+  void _showAdvancedFiltersSheet() {
+    final offersProv = Provider.of<OffersProvider>(context, listen: false);
+    final locService = Provider.of<LocationService>(context, listen: false);
+
+    double tempMaxPrice = offersProv.maxPrice ?? 35.0;
+    bool enablePriceFilter = offersProv.maxPrice != null;
+
+    double tempMaxDistance = offersProv.maxDistanceKm ?? 5.0;
+    bool enableDistanceFilter = offersProv.maxDistanceKm != null;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final hasGps = locService.currentPosition != null;
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 14),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade300,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.tune, color: AppColors.primary),
+                            SizedBox(width: 8),
+                            Text(
+                              'Filtros de Precio y Distancia',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                        if (enablePriceFilter || enableDistanceFilter)
+                          TextButton(
+                            onPressed: () {
+                              setSheetState(() {
+                                enablePriceFilter = false;
+                                enableDistanceFilter = false;
+                              });
+                              offersProv.clearAdvancedFilters();
+                            },
+                            child: const Text('Limpiar Todo', style: TextStyle(fontSize: 12, color: Colors.red)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Filtro 1: Precio Referencial
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.payments_outlined, size: 18, color: Colors.green),
+                            SizedBox(width: 6),
+                            Text(
+                              'Precio Máximo Referencial',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                        Switch(
+                          value: enablePriceFilter,
+                          activeThumbColor: AppColors.primary,
+                          onChanged: (val) {
+                            setSheetState(() {
+                              enablePriceFilter = val;
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    if (enablePriceFilter) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Hasta:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                          Text(
+                            '\$${tempMaxPrice.toInt()} USD',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.green),
+                          ),
+                        ],
+                      ),
+                      Slider(
+                        value: tempMaxPrice,
+                        min: 5.0,
+                        max: 60.0,
+                        divisions: 11,
+                        label: '\$${tempMaxPrice.toInt()}',
+                        activeColor: Colors.green,
+                        onChanged: (val) {
+                          setSheetState(() {
+                            tempMaxPrice = val;
+                          });
+                        },
+                      ),
+                    ] else
+                      const Text(
+                        'Sin límite de precio referencial',
+                        style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                      ),
+
+                    const Divider(height: 24),
+
+                    // Filtro 2: Distancia GPS
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.near_me_outlined, size: 18, color: Colors.blue),
+                            SizedBox(width: 6),
+                            Text(
+                              'Distancia GPS Máxima',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                        Switch(
+                          value: enableDistanceFilter,
+                          activeThumbColor: AppColors.primary,
+                          onChanged: (val) async {
+                            if (val && !hasGps) {
+                              await locService.determinePosition();
+                            }
+                            setSheetState(() {
+                              enableDistanceFilter = val;
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    if (enableDistanceFilter) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Radio en Riobamba:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                          Text(
+                            'Hasta ${tempMaxDistance.toInt()} km',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.blue),
+                          ),
+                        ],
+                      ),
+                      Slider(
+                        value: tempMaxDistance,
+                        min: 1.0,
+                        max: 15.0,
+                        divisions: 14,
+                        label: '${tempMaxDistance.toInt()} km',
+                        activeColor: Colors.blue,
+                        onChanged: (val) {
+                          setSheetState(() {
+                            tempMaxDistance = val;
+                          });
+                        },
+                      ),
+                      if (!hasGps)
+                        Container(
+                          margin: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.amber.shade200),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.location_searching, size: 16, color: Colors.orange),
+                              const SizedBox(width: 6),
+                              const Expanded(
+                                child: Text(
+                                  'Activa el GPS para calcular la distancia desde tu posición.',
+                                  style: TextStyle(fontSize: 11, color: Colors.brown),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () async {
+                                  await locService.determinePosition();
+                                  setSheetState(() {});
+                                },
+                                child: const Text('Activar GPS', style: TextStyle(fontSize: 11)),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ] else
+                      const Text(
+                        'Cualquier distancia en la ciudad',
+                        style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                      ),
+
+                    const SizedBox(height: 20),
+
+                    // Botón Aplicar
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          offersProv.setAdvancedFilters(
+                            maxPrice: enablePriceFilter ? tempMaxPrice : null,
+                            maxDistanceKm: enableDistanceFilter ? tempMaxDistance : null,
+                          );
+                          Navigator.pop(sheetCtx);
+                        },
+                        icon: const Icon(Icons.check),
+                        label: const Text('Aplicar Filtros', style: TextStyle(fontWeight: FontWeight.bold)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -243,6 +489,31 @@ class _ClientMainScreenState extends State<ClientMainScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  // Botón Filtros Avanzados (Precio / Distancia)
+                  Stack(
+                    alignment: Alignment.topRight,
+                    children: [
+                      IconButton.filledTonal(
+                        icon: const Icon(Icons.tune_rounded),
+                        tooltip: 'Filtros de Precio y Distancia GPS',
+                        onPressed: _showAdvancedFiltersSheet,
+                      ),
+                      if (offersProv.hasAdvancedFilters)
+                        Positioned(
+                          right: 6,
+                          top: 6,
+                          child: Container(
+                            width: 9,
+                            height: 9,
+                            decoration: const BoxDecoration(
+                              color: Colors.red,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(width: 6),
                   // Toggle Map / List
                   IconButton.filledTonal(
                     icon: Icon(_isMapView ? Icons.view_list_rounded : Icons.map_rounded),
@@ -309,6 +580,51 @@ class _ClientMainScreenState extends State<ClientMainScreen> {
                   ],
                 ),
               ),
+
+              // Badges de Filtros Avanzados Activos (si existen)
+              if (offersProv.hasAdvancedFilters)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        const Text('Activos: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        if (offersProv.maxPrice != null)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: InputChip(
+                              avatar: const Icon(Icons.payments, size: 13, color: Colors.green),
+                              label: Text('≤ \$${offersProv.maxPrice!.toInt()}'),
+                              labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                              onDeleted: () => offersProv.setMaxPrice(null),
+                              deleteIconColor: Colors.grey,
+                            ),
+                          ),
+                        if (offersProv.maxDistanceKm != null)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: InputChip(
+                              avatar: const Icon(Icons.near_me, size: 13, color: Colors.blue),
+                              label: Text('≤ ${offersProv.maxDistanceKm!.toInt()} km'),
+                              labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                              onDeleted: () => offersProv.setMaxDistanceKm(null),
+                              deleteIconColor: Colors.grey,
+                            ),
+                          ),
+                        TextButton(
+                          onPressed: () => offersProv.clearAdvancedFilters(),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text('Limpiar', style: TextStyle(fontSize: 11, color: Colors.red)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

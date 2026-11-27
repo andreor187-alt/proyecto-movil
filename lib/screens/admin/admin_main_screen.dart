@@ -11,6 +11,7 @@ import '../../providers/orders_provider.dart';
 import '../../providers/admin_provider.dart';
 import '../../providers/notifications_provider.dart';
 import '../profile/edit_profile_screen.dart';
+import '../../services/report_export_service.dart';
 
 class AdminMainScreen extends StatefulWidget {
   const AdminMainScreen({super.key});
@@ -38,59 +39,216 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
       completedOrders: completedCount,
     );
 
+    final csvContent = adminProv.generateCsvReport(
+      totalUsers: auth.allUsers.length,
+      totalOffers: offers.allOffers.length,
+      completedOrders: completedCount,
+    );
+
+    bool isDownloading = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: Colors.redAccent,
+                    radius: 16,
+                    child: Icon(Icons.description, color: Colors.white, size: 20),
+                  ),
+                  SizedBox(width: 10),
+                  Text('Exportar Reporte Oficial', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Previsualización de Reporte Consolidado (Auditoría FleaMarket):',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      height: 180,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          reportContent,
+                          style: const TextStyle(fontFamily: 'monospace', fontSize: 10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Elige el formato para descargar el archivo físico en el almacenamiento de tu teléfono:',
+                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isDownloading ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Cerrar'),
+                ),
+                // Botón CSV (Excel)
+                OutlinedButton.icon(
+                  onPressed: isDownloading
+                      ? null
+                      : () async {
+                          setDialogState(() => isDownloading = true);
+                          try {
+                            final file = await ReportExportService().saveReportFile(
+                              content: csvContent,
+                              extension: 'csv',
+                              customPrefix: 'reporte_fleamarket_riobamba',
+                            );
+
+                            adminProv.addAuditLog(
+                              adminId: auth.currentUser?.id ?? 'admin',
+                              adminName: auth.currentUser?.name ?? 'Admin',
+                              action: 'Descarga Física CSV',
+                              target: file.path.split(RegExp(r'[\\/]')).last,
+                              details: 'Archivo guardado físicamente en: ${file.path}',
+                            );
+
+                            if (!mounted) return;
+                            if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                            _showDownloadSuccessDialog(file.path, 'CSV (Hojas de cálculo / Excel)');
+                          } catch (e) {
+                            setDialogState(() => isDownloading = false);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Error al guardar archivo: $e'),
+                                  backgroundColor: AppColors.error,
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  icon: const Icon(Icons.table_chart_outlined, size: 16, color: Colors.green),
+                  label: const Text('Descargar CSV', style: TextStyle(color: Colors.green, fontSize: 12)),
+                  style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.green)),
+                ),
+                // Botón Reporte TXT / Oficial
+                ElevatedButton.icon(
+                  onPressed: isDownloading
+                      ? null
+                      : () async {
+                          setDialogState(() => isDownloading = true);
+                          try {
+                            final file = await ReportExportService().saveReportFile(
+                              content: reportContent,
+                              extension: 'txt',
+                              customPrefix: 'reporte_auditoria_fleamarket',
+                            );
+
+                            adminProv.addAuditLog(
+                              adminId: auth.currentUser?.id ?? 'admin',
+                              adminName: auth.currentUser?.name ?? 'Admin',
+                              action: 'Descarga Física TXT',
+                              target: file.path.split(RegExp(r'[\\/]')).last,
+                              details: 'Archivo guardado físicamente en: ${file.path}',
+                            );
+
+                            if (!mounted) return;
+                            if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                            _showDownloadSuccessDialog(file.path, 'Texto Oficial (TXT/Documento)');
+                          } catch (e) {
+                            setDialogState(() => isDownloading = false);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Error al guardar archivo: $e'),
+                                  backgroundColor: AppColors.error,
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  icon: isDownloading
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.download, size: 16),
+                  label: const Text('Descargar TXT', style: TextStyle(fontSize: 12)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showDownloadSuccessDialog(String filePath, String formatName) {
     showDialog(
       context: context,
       builder: (ctx) {
         return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Row(
             children: [
-              Icon(Icons.picture_as_pdf, color: Colors.red),
+              Icon(Icons.check_circle, color: Colors.green, size: 24),
               SizedBox(width: 8),
-              Text('Exportar Reporte Oficial', style: TextStyle(fontSize: 16)),
+              Text('Archivo Guardado', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ],
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Previsualización de Reporte Consolidado (Formato PDF/CSV):',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'El reporte en formato $formatName ha sido generado y descargado físicamente con éxito.',
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Ubicación física en el dispositivo:',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 4),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.grey.shade300),
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                  child: SelectableText(
-                    reportContent,
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 10),
-                  ),
+                child: SelectableText(
+                  filePath,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 10, color: Colors.blueGrey),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
           actions: [
-            TextButton(
+            ElevatedButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cerrar'),
-            ),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Reporte exportado exitosamente a Descargas (PDF/CSV).'),
-                    backgroundColor: AppColors.success,
-                  ),
-                );
-              },
-              icon: const Icon(Icons.download),
-              label: const Text('Descargar Archivo'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Entendido'),
             ),
           ],
         );

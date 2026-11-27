@@ -366,6 +366,131 @@ class _ProviderMainScreenState extends State<ProviderMainScreen> {
     );
   }
 
+  void _showCancelOrderDialog(ServiceOrder order) {
+    final reasonController = TextEditingController();
+    bool isCancelling = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: Colors.redAccent,
+                    radius: 18,
+                    child: Icon(Icons.cancel_outlined, color: Colors.white, size: 22),
+                  ),
+                  SizedBox(width: 10),
+                  Text('Cancelar Solicitud', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '¿Deseas cancelar el trabajo para ${order.clientName} ("${order.offerTitle}")?',
+                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Indica el motivo. Se notificará en tiempo real al cliente:',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: reasonController,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        hintText: 'Ej. Inconveniente de horario / Falta de material',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isCancelling ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Volver'),
+                ),
+                ElevatedButton(
+                  onPressed: isCancelling
+                      ? null
+                      : () async {
+                          final reason = reasonController.text.trim();
+                          if (reason.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Por favor escribe el motivo de la cancelación.'),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                            return;
+                          }
+
+                          setDialogState(() {
+                            isCancelling = true;
+                          });
+
+                          final ordersProv = Provider.of<OrdersProvider>(context, listen: false);
+                          final auth = Provider.of<AuthProvider>(context, listen: false);
+                          final providerName = auth.currentUser?.name ?? order.providerName;
+
+                          final ok = await ordersProv.cancelOrder(
+                            orderId: order.id,
+                            reason: reason,
+                            cancelledByName: providerName,
+                            isCancelledByClient: false,
+                          );
+
+                          if (!mounted) return;
+                          if (dialogCtx.mounted) {
+                            Navigator.pop(dialogCtx);
+                          }
+
+                          if (ok) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Row(
+                                  children: [
+                                    Icon(Icons.check_circle, color: Colors.white),
+                                    SizedBox(width: 8),
+                                    Text('Trabajo cancelado y cliente notificado.'),
+                                  ],
+                                ),
+                                backgroundColor: Colors.orange,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: isCancelling
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Confirmar Cancelación'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _buildClientRequestsTab() {
     final auth = Provider.of<AuthProvider>(context);
     final ordersProv = Provider.of<OrdersProvider>(context);
@@ -402,6 +527,7 @@ class _ProviderMainScreenState extends State<ProviderMainScreen> {
         else
           ...myJobs.map((order) {
             final isCompleted = order.status == ServiceOrderStatus.completado;
+            final isCancelled = order.status == ServiceOrderStatus.cancelado;
 
             return Card(
               margin: const EdgeInsets.only(bottom: 12),
@@ -416,21 +542,37 @@ class _ProviderMainScreenState extends State<ProviderMainScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: isCompleted ? Colors.green.shade50 : Colors.blue.shade50,
+                            color: isCancelled
+                                ? Colors.red.shade50
+                                : isCompleted
+                                    ? Colors.green.shade50
+                                    : Colors.blue.shade50,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            isCompleted ? 'Validado con QR' : 'En Progreso',
+                            isCancelled
+                                ? 'Cancelado'
+                                : isCompleted
+                                    ? 'Validado con QR'
+                                    : 'En Progreso',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: isCompleted ? Colors.green.shade800 : Colors.blue.shade800,
+                              color: isCancelled
+                                  ? Colors.red.shade800
+                                  : isCompleted
+                                      ? Colors.green.shade800
+                                      : Colors.blue.shade800,
                             ),
                           ),
                         ),
                         Text(
                           '\$${order.agreedPrice.toStringAsFixed(0)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: isCancelled ? Colors.grey : Colors.green,
+                          ),
                         ),
                       ],
                     ),
@@ -446,21 +588,56 @@ class _ProviderMainScreenState extends State<ProviderMainScreen> {
                     ),
                     const SizedBox(height: 12),
 
-                    // QR Display Button
-                    if (!isCompleted)
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: () => QrDisplayDialog.show(context, order),
-                          icon: const Icon(Icons.qr_code_2),
-                          label: const Text('Mostrar Código QR para el Cliente'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                          ),
+                    // Actions / Status detail
+                    if (isCancelled) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.red.shade200),
                         ),
-                      )
-                    else
+                        child: Row(
+                          children: [
+                            const Icon(Icons.cancel_outlined, size: 16, color: Colors.red),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                order.cancellationReason?.isNotEmpty == true
+                                    ? 'Motivo: "${order.cancellationReason}"'
+                                    : 'Este servicio fue cancelado.',
+                                style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.red),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else if (!isCompleted) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: () => QrDisplayDialog.show(context, order),
+                              icon: const Icon(Icons.qr_code_2, size: 18),
+                              label: const Text('Mostrar Código QR'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed: () => _showCancelOrderDialog(order),
+                            icon: const Icon(Icons.cancel_outlined, size: 16, color: Colors.red),
+                            label: const Text('Cancelar', style: TextStyle(color: Colors.red, fontSize: 12)),
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: Colors.red),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(

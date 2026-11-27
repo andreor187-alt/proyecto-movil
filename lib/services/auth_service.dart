@@ -48,4 +48,15 @@ class FirebaseAuthService {
       debugPrint('[FirebaseAuthService] Error en signOut: $e');
     }
   }
+
+  /// Envía un correo electrónico para restablecer la contraseña
+  Future<void> sendPasswordResetEmail({required String email}) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email.trim());
+      debugPrint('[FirebaseAuthService] Correo de recuperación enviado a: $email');
+    } catch (e) {
+      debugPrint('[FirebaseAuthService] Error al enviar recuperación de contraseña: $e');
+      rethrow;
+    }
+  }
 }

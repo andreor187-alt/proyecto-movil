@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/service_order_model.dart';
 import '../models/review_model.dart';
+import '../models/notification_model.dart';
 import '../services/firestore_service.dart';
 
 class OrdersProvider extends ChangeNotifier {
@@ -170,6 +171,56 @@ class OrdersProvider extends ChangeNotifier {
       } catch (e) {
         debugPrint('[OrdersProvider] Error al actualizar estado de orden en Firestore: $e');
       }
+    }
+  }
+
+  /// Cancel an order with a reason and automatically notify the other party
+  Future<bool> cancelOrder({
+    required String orderId,
+    required String reason,
+    required String cancelledByName,
+    required bool isCancelledByClient,
+  }) async {
+    final index = _orders.indexWhere((o) => o.id == orderId);
+    if (index == -1) return false;
+
+    final order = _orders[index];
+    final updated = order.copyWith(
+      status: ServiceOrderStatus.cancelado,
+      cancellationReason: reason,
+    );
+
+    _orders[index] = updated;
+    notifyListeners();
+
+    try {
+      // 1. Guardar orden actualizada en Cloud Firestore
+      await FirestoreService().saveOrder(updated);
+
+      // 2. Disparar notificación automática en tiempo real hacia la contraparte
+      final targetUserId = isCancelledByClient ? order.providerId : order.clientId;
+      final notifTitle = isCancelledByClient
+          ? 'Pedido Cancelado por el Cliente'
+          : 'Servicio Cancelado por el Prestador';
+      final notifMessage = isCancelledByClient
+          ? '$cancelledByName ha cancelado el pedido de "${order.offerTitle}". Motivo: "$reason"'
+          : 'El técnico $cancelledByName no podrá atender el servicio "${order.offerTitle}". Motivo: "$reason"';
+
+      final notif = NotificationModel(
+        id: 'notif_${DateTime.now().millisecondsSinceEpoch}',
+        title: notifTitle,
+        message: notifMessage,
+        targetUserId: targetUserId,
+        type: 'order',
+        isRead: false,
+        createdAt: DateTime.now(),
+      );
+
+      await FirestoreService().saveNotification(notif);
+      return true;
+    } catch (e) {
+      debugPrint('[OrdersProvider] Error al cancelar orden en Firestore: $e');
+      return false;
     }
   }
 
