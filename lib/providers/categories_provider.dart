@@ -14,8 +14,12 @@ class CategoriesProvider extends ChangeNotifier {
       subcategories: [
         'Instalaciones residenciales',
         'Reparación de cortocircuitos',
-        'Conexión de bombas y motores',
+        'Tableros y breakers',
+        'Duchas eléctricas',
         'Luminarias e iluminación LED',
+        'Tomacorrientes e interruptores',
+        'Conexión de bombas y motores',
+        'Puesta a tierra y medidores',
       ],
     ),
     const ServiceCategory(
@@ -29,6 +33,10 @@ class CategoriesProvider extends ChangeNotifier {
         'Reparación de fugas de agua',
         'Mantenimiento de calefones a gas/eléctricos',
         'Instalación de sanitarios y grifería',
+        'Cambio de llaves de paso y duchas',
+        'Instalación de bombas de agua',
+        'Limpieza y sellado de cisternas',
+        'Tuberías PVC y termofusión',
       ],
     ),
     const ServiceCategory(
@@ -39,9 +47,13 @@ class CategoriesProvider extends ChangeNotifier {
       isActive: true,
       subcategories: [
         'Limpieza profunda de viviendas',
+        'Limpieza de departamentos y oficinas',
         'Lavado y desinfección de cisternas',
+        'Lavado de muebles, alfombras y colchones',
         'Mantenimiento de jardines y césped',
         'Limpieza post-construcción',
+        'Limpieza de vidrios y fachadas',
+        'Desinfección y fumigación',
       ],
     ),
     const ServiceCategory(
@@ -55,6 +67,10 @@ class CategoriesProvider extends ChangeNotifier {
         'Colocación de cerámica y porcelanato',
         'Empaste, masillado y yeso',
         'Arreglo de grietas y humedad',
+        'Impermeabilización de losas y techos',
+        'Paredes de bloque y enlucido',
+        'Instalación de gypsum y cielo raso',
+        'Remodelación de baños y cocinas',
       ],
     ),
     const ServiceCategory(
@@ -65,8 +81,13 @@ class CategoriesProvider extends ChangeNotifier {
       isActive: true,
       subcategories: [
         'Apertura de cerraduras de emergencia',
-        'Instalación de cerraduras de seguridad',
+        'Instalación y cambio de cerraduras',
+        'Duplicado de llaves y chapas',
         'Soldadura de puertas, verjas y ventanas',
+        'Reparación de puertas de garaje',
+        'Fabricación de pasamanos y cubiertas',
+        'Cerraduras inteligentes y digitales',
+        'Mantenimiento de motores de portón',
       ],
     ),
     const ServiceCategory(
@@ -76,9 +97,14 @@ class CategoriesProvider extends ChangeNotifier {
       icon: Icons.laptop_chromebook,
       isActive: true,
       subcategories: [
-        'Mantenimiento preventivo y formateo',
+        'Mantenimiento preventivo y formateo PC',
+        'Cambio de pantalla y batería celular',
+        'Instalación de programas y antivirus',
         'Configuración de routers y redes WiFi',
         'Instalación de cámaras de seguridad',
+        'Reparación de impresoras',
+        'Armado y actualización de SSD / RAM',
+        'Cableado estructurado de red',
       ],
     ),
     const ServiceCategory(
@@ -89,8 +115,12 @@ class CategoriesProvider extends ChangeNotifier {
       isActive: true,
       subcategories: [
         'Fletes en camioneta dentro de Riobamba',
+        'Mudanzas completas y departamentos',
         'Mudanzas pequeñas para estudiantes',
         'Transporte de materiales de construcción',
+        'Traslado de electrodomésticos y muebles',
+        'Encomiendas y entregas rápidas',
+        'Viajes a cantones de Chimborazo',
       ],
     ),
   ];
