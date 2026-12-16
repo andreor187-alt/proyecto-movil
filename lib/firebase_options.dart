@@ -28,11 +28,13 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyBeYnOpQxpsOdBt1F74o8ObK_IMb72kEdY',
-    appId: '1:927864167361:web:placeholder',
+    apiKey: 'AIzaSyAlA4zzx1TDlKYcbgK0xR1o6di1SD6pD4Q',
+    appId: '1:927864167361:web:2145d9bc3b209509fbad40',
     messagingSenderId: '927864167361',
     projectId: 'fleamarket-riobamba',
+    authDomain: 'fleamarket-riobamba.firebaseapp.com',
     storageBucket: 'fleamarket-riobamba.firebasestorage.app',
+    measurementId: 'G-X3DQYP5NDL',
   );
 
   static const FirebaseOptions ios = FirebaseOptions(

@@ -3,7 +3,8 @@ class NotificationModel {
   final String title;
   final String message;
   final String targetUserId; // 'all' for broadcast or specific user ID
-  final String type; // 'system', 'verification', 'order', 'report'
+  final String type; // 'system', 'verification', 'order', 'chat', 'report', 'cancellation'
+  final String? relatedId; // e.g. orderId for deep navigation
   final bool isRead;
   final DateTime createdAt;
 
@@ -13,6 +14,7 @@ class NotificationModel {
     required this.message,
     this.targetUserId = 'all',
     this.type = 'system',
+    this.relatedId,
     this.isRead = false,
     required this.createdAt,
   });
@@ -23,6 +25,7 @@ class NotificationModel {
     String? message,
     String? targetUserId,
     String? type,
+    String? relatedId,
     bool? isRead,
     DateTime? createdAt,
   }) {
@@ -32,6 +35,7 @@ class NotificationModel {
       message: message ?? this.message,
       targetUserId: targetUserId ?? this.targetUserId,
       type: type ?? this.type,
+      relatedId: relatedId ?? this.relatedId,
       isRead: isRead ?? this.isRead,
       createdAt: createdAt ?? this.createdAt,
     );
@@ -44,6 +48,7 @@ class NotificationModel {
       'message': message,
       'targetUserId': targetUserId,
       'type': type,
+      'relatedId': relatedId,
       'isRead': isRead,
       'createdAt': createdAt.toIso8601String(),
     };
@@ -56,6 +61,7 @@ class NotificationModel {
       message: json['message'] as String? ?? '',
       targetUserId: json['targetUserId'] as String? ?? 'all',
       type: json['type'] as String? ?? 'system',
+      relatedId: json['relatedId'] as String?,
       isRead: json['isRead'] as bool? ?? false,
       createdAt: DateTime.tryParse(json['createdAt'] ?? '') ?? DateTime.now(),
     );

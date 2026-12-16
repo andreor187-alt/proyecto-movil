@@ -1,12 +1,14 @@
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/utils/ecuador_cedula_validator.dart';
+import '../../core/utils/image_helper.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/storage_service.dart';
+import '../../widgets/brand_widgets.dart';
 
 class IdentityUploadScreen extends StatefulWidget {
   const IdentityUploadScreen({super.key});
@@ -18,16 +20,35 @@ class IdentityUploadScreen extends StatefulWidget {
 class _IdentityUploadScreenState extends State<IdentityUploadScreen> {
   final _cedulaNumberController = TextEditingController();
   XFile? _selectedImageFile;
+  Uint8List? _selectedImageBytes;
   String? _existingImageUrl;
   bool _isUploading = false;
+
+  bool get _isDesktop {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.linux;
+  }
+
+  bool get _hasValidExistingImage =>
+      _existingImageUrl != null &&
+      _existingImageUrl!.trim().isNotEmpty &&
+      (_existingImageUrl!.startsWith('http') ||
+          _existingImageUrl!.startsWith('data:image'));
 
   @override
   void initState() {
     super.initState();
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    if (auth.currentUser?.cedulaNumber != null) {
-      _cedulaNumberController.text = auth.currentUser!.cedulaNumber!;
-      _existingImageUrl = auth.currentUser!.cedulaFrontUrl;
+    
+    final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
+    if (user != null) {
+      if (user.cedulaNumber != null && user.cedulaNumber!.isNotEmpty) {
+        _cedulaNumberController.text = user.cedulaNumber!;
+      }
+      if (user.cedulaFrontUrl != null && user.cedulaFrontUrl!.trim().isNotEmpty) {
+        _existingImageUrl = user.cedulaFrontUrl!.trim();
+      }
     }
   }
 
@@ -38,42 +59,65 @@ class _IdentityUploadScreenState extends State<IdentityUploadScreen> {
   }
 
   void _showImageSourceSelector() {
+    if (_isDesktop) {
+      _pickImage(ImageSource.gallery);
+      return;
+    }
+
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (ctx) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                  'Seleccionar Fotografía de Cédula',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 16),
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppColors.primaryLight,
-                    child: Icon(Icons.camera_alt, color: AppColors.primary),
+                Container(
+                  width: 42,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(2),
                   ),
-                  title: const Text('Tomar Foto con la Cámara'),
-                  subtitle: const Text('Capturar directamente el documento físico'),
+                ),
+                const Text(
+                  'Capturar Cédula de Identidad',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.camera_alt_rounded, color: AppColors.primary),
+                  ),
+                  title: const Text('Tomar Foto con la Cámara', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Capturar directamente el documento físico', style: TextStyle(fontSize: 12)),
                   onTap: () {
                     Navigator.pop(ctx);
                     _pickImage(ImageSource.camera);
                   },
                 ),
                 ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Colors.tealAccent,
-                    child: Icon(Icons.photo_library, color: Colors.teal),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.secondarySoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.photo_library_rounded, color: AppColors.secondary),
                   ),
-                  title: const Text('Elegir de la Galería'),
-                  subtitle: const Text('Seleccionar una foto guardada en el dispositivo'),
+                  title: const Text('Elegir de la Galería', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Seleccionar una imagen guardada', style: TextStyle(fontSize: 12)),
                   onTap: () {
                     Navigator.pop(ctx);
                     _pickImage(ImageSource.gallery);
@@ -87,39 +131,53 @@ class _IdentityUploadScreenState extends State<IdentityUploadScreen> {
     );
   }
 
-  void _pickImage(ImageSource source) async {
-    final file = await StorageService().pickImage(source: source);
-    if (file != null) {
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final file = await StorageService().pickImage(source: source);
+      if (file == null) return;
+
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+
       setState(() {
         _selectedImageFile = file;
+        _selectedImageBytes = bytes;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Foto frontal seleccionada y lista para subir.'),
-            backgroundColor: AppColors.success,
-          ),
-        );
-      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Foto frontal seleccionada y lista para enviar.'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudo cargar la imagen ($e).'),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 
-  void _submitVerification() async {
+  Future<void> _submitVerification() async {
     final cedula = _cedulaNumberController.text.trim();
-    if (cedula.length != 10) {
+    final validation = EcuadorCedulaValidator.validate(cedula);
+    if (!validation.isValid) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Por favor ingresa un número de cédula válido de 10 dígitos.'),
+        SnackBar(
+          content: Text(validation.message),
           backgroundColor: AppColors.error,
         ),
       );
       return;
     }
 
-    if (_selectedImageFile == null && _existingImageUrl == null) {
+    if (_selectedImageFile == null && !_hasValidExistingImage) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Debes capturar o seleccionar la cara frontal de tu cédula.'),
+          content: Text('Debes capturar o seleccionar la foto frontal de tu cédula.'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -133,42 +191,53 @@ class _IdentityUploadScreenState extends State<IdentityUploadScreen> {
       _isUploading = true;
     });
 
-    String finalImageUrl = _existingImageUrl ?? '';
+    try {
+      String finalImageUrl = _existingImageUrl ?? '';
 
-    // Si seleccionó una nueva foto, subir a Firebase Storage
-    if (_selectedImageFile != null) {
-      try {
-        final uploadedUrl = await StorageService().uploadCedulaFront(
+      if (_selectedImageFile != null) {
+        finalImageUrl = await StorageService().uploadCedulaFront(
           userId: userId,
           cedulaNumber: cedula,
           file: _selectedImageFile!,
         );
-        if (uploadedUrl != null) {
-          finalImageUrl = uploadedUrl;
-        }
-      } catch (e) {
-        debugPrint('[IdentityUpload] Error al subir a Storage: $e');
-        // Si hay error en Storage (ej. reglas o sin internet), usar referencia mock para no bloquear al usuario
-        finalImageUrl = 'cedula_${cedula}_frontal.jpg';
       }
-    }
 
-    auth.submitCedulaVerification(
-      cedulaNumber: cedula,
-      frontImagePath: finalImageUrl,
-    );
+      final saved = await auth.submitCedulaVerification(
+        cedulaNumber: cedula,
+        frontImagePath: finalImageUrl,
+        imageSha256: StorageService().lastUploadedCedulaSha256,
+      );
 
-    if (mounted) {
+      if (!mounted) return;
       setState(() {
         _isUploading = false;
       });
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            '¡Documento enviado a Firebase! La administración revisará tu identidad en breve.',
+
+      if (saved) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('¡Documento enviado! La administración revisará tu identidad en breve.'),
+            backgroundColor: AppColors.success,
           ),
-          backgroundColor: AppColors.success,
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(auth.errorMessage ?? 'No se pudo registrar la verificación.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isUploading = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error al subir la cédula: $e'),
+          backgroundColor: AppColors.error,
         ),
       );
     }
@@ -178,202 +247,332 @@ class _IdentityUploadScreenState extends State<IdentityUploadScreen> {
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
     final user = auth.currentUser;
+    final status = user?.identityStatus ?? IdentityStatus.sinSubir;
+    final isCaptured = _selectedImageFile != null || _hasValidExistingImage;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Verificación de Cédula (Seguridad)'),
+      appBar: const BrandGradientAppBar(
+        title: 'Certificación de Identidad',
+        subtitle: 'Seguridad Comunitaria Riobamba',
+        showLogo: false,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        padding: const EdgeInsets.all(16),
+        child: ResponsiveContent(
+          maxWidth: 680,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Informative header
+            // 3-Step Guided Stepper
             Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.blue.shade200),
+                color: AppColors.surfaceOf(context),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.borderOf(context)),
               ),
-              child: const Row(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Icon(Icons.shield_outlined, color: Colors.blue, size: 30),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Para certificar la seguridad y confianza de los clientes en Riobamba, validamos los documentos con el Registro Civil.',
-                      style: TextStyle(fontSize: 12, color: Colors.blue),
+                  _buildStepLabel(
+                    '① Subir C.I.',
+                    active: true,
+                    color: AppColors.primary,
+                  ),
+                  const Expanded(child: Divider(indent: 8, endIndent: 8)),
+                  _buildStepLabel(
+                    '② Revisión',
+                    active: status == IdentityStatus.pendiente || status == IdentityStatus.verificado,
+                    color: AppColors.secondary,
+                  ),
+                  const Expanded(child: Divider(indent: 8, endIndent: 8)),
+                  _buildStepLabel(
+                    '③ Insignia',
+                    active: status == IdentityStatus.verificado,
+                    color: AppColors.success,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            if (status == IdentityStatus.rechazado)
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: AppColors.errorSoftOf(context),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                      color: AppColors.errorOf(context).withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.error_outline_rounded, color: AppColors.errorOf(context)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Tu documento anterior fue rechazado. Sube una fotografía nítida y legible.',
+                        style: TextStyle(fontSize: 12, color: AppColors.errorOf(context)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            // Form & Ecuadorian ID Frame Card
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceOf(context),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppColors.borderOf(context)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'NÚMERO DE CÉDULA ECUATORIANA',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      _buildStatusBadge(status),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _cedulaNumberController,
+                    keyboardType: TextInputType.number,
+                    maxLength: 10,
+                    onChanged: (_) => setState(() {}),
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      letterSpacing: 1.4,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Cédula (10 dígitos) *',
+                      hintText: '0604123456',
+                      prefixIcon: Icon(Icons.badge_outlined),
+                    ),
+                  ),
+                  if (_cedulaNumberController.text.trim().length == 10) ...[
+                    Builder(
+                      builder: (context) {
+                        final res = EcuadorCedulaValidator.validate(
+                          _cedulaNumberController.text.trim(),
+                        );
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: res.isValid
+                                ? AppColors.successSoftOf(context)
+                                : AppColors.errorSoftOf(context),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: res.isValid
+                                  ? AppColors.successOf(context).withValues(alpha: 0.35)
+                                  : AppColors.errorOf(context).withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                res.isValid
+                                    ? Icons.check_circle_rounded
+                                    : Icons.error_outline_rounded,
+                                size: 16,
+                                color: res.isValid
+                                    ? AppColors.successOf(context)
+                                    : AppColors.errorOf(context),
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  res.message,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: res.isValid
+                                        ? AppColors.successOf(context)
+                                        : AppColors.errorOf(context),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+
+                  const Text(
+                    'CARA FRONTAL LEGIBLE',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: _isUploading ? null : _showImageSourceSelector,
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isCaptured
+                            ? AppColors.primarySoftOf(context)
+                            : AppColors.elevatedOf(context),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: isCaptured
+                              ? AppColors.primaryOf(context)
+                              : AppColors.borderOf(context),
+                          width: isCaptured ? 1.8 : 1.2,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          if (_selectedImageBytes != null)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: Image.memory(
+                                _selectedImageBytes!,
+                                height: 165,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              ),
+                            )
+                          else if (_hasValidExistingImage)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: buildSmartImage(
+                                _existingImageUrl,
+                                height: 165,
+                                width: double.infinity,
+                              ),
+                            )
+                          else
+                            Container(
+                              height: 120,
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceOf(context),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: AppColors.borderOf(context)),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.badge_outlined,
+                                      size: 36, color: AppColors.primaryOf(context)),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Sin imagen seleccionada',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textSecondaryOf(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.camera_alt_rounded,
+                                  size: 16, color: AppColors.primaryInkOf(context)),
+                              const SizedBox(width: 6),
+                              Text(
+                                isCaptured
+                                    ? 'Tocar para cambiar fotografía'
+                                    : 'Tocar para capturar con cámara o galería',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primaryInkOf(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
 
-            // Current status
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Estado Actual de Verificación:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                _buildStatusBadge(user?.identityStatus ?? IdentityStatus.sinSubir),
-              ],
-            ),
-            const SizedBox(height: 18),
-
-            // Cedula input
-            TextField(
-              controller: _cedulaNumberController,
-              keyboardType: TextInputType.number,
-              maxLength: 10,
-              decoration: const InputDecoration(
-                labelText: 'Número de Cédula de Identidad (10 dígitos) *',
-                hintText: 'Ej. 0604123456',
-                prefixIcon: Icon(Icons.badge),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: AppColors.terracottaGradient,
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.secondary.withValues(alpha: 0.25),
+                    blurRadius: 12,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 14),
-
-            const Text(
-              'Fotografía del Documento Físico:',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-            ),
-            const SizedBox(height: 10),
-
-            // Front photo card
-            _buildPhotoCaptureCard(
-              title: 'Cara Frontal (Con fotografía y datos legibles)',
-              isCaptured: _selectedImageFile != null || _existingImageUrl != null,
-              onCapture: _showImageSourceSelector,
-            ),
-            const SizedBox(height: 20),
-
-            if (_isUploading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                    SizedBox(width: 10),
-                    Text('Subiendo fotografía a Firebase Storage...', style: TextStyle(fontSize: 12)),
-                  ],
+              child: ElevatedButton.icon(
+                onPressed: _isUploading ? null : _submitVerification,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  minimumSize: const Size.fromHeight(50),
                 ),
-              ),
-
-            ElevatedButton.icon(
-              onPressed: _isUploading ? null : _submitVerification,
-              icon: _isUploading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.cloud_upload_outlined),
-              label: Text(_isUploading ? 'Subiendo Documento...' : 'Enviar a Verificación Administrativa'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                padding: const EdgeInsets.symmetric(vertical: 14),
+                icon: _isUploading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                      )
+                    : const Icon(Icons.cloud_upload_outlined, color: Colors.white),
+                label: Text(
+                  _isUploading ? 'Enviando Documento...' : 'Enviar Documento a Validación',
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
               ),
             ),
           ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildPhotoCaptureCard({
-    required String title,
-    required bool isCaptured,
-    required VoidCallback onCapture,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isCaptured ? Colors.green.shade50 : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isCaptured ? Colors.green.shade300 : Colors.grey.shade300,
-        ),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Icon(
-                isCaptured ? Icons.check_circle : Icons.camera_alt_outlined,
-                color: isCaptured ? Colors.green : AppColors.primary,
-                size: 32,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: isCaptured ? Colors.green.shade900 : AppColors.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      isCaptured
-                          ? (_selectedImageFile != null
-                              ? 'Foto lista: ${_selectedImageFile!.name}'
-                              : 'Foto ya registrada en el sistema')
-                          : 'Pendiente de capturar o seleccionar',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isCaptured ? Colors.green.shade700 : AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: _isUploading ? null : onCapture,
-                icon: const Icon(Icons.add_a_photo, size: 14),
-                label: Text(isCaptured ? 'Cambiar' : 'Elegir'),
-              ),
-            ],
-          ),
-          if (_selectedImageFile != null) ...[
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: kIsWeb
-                  ? Image.network(
-                      _selectedImageFile!.path,
-                      height: 160,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                    )
-                  : Image.file(
-                      File(_selectedImageFile!.path),
-                      height: 160,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                    ),
-            ),
-          ] else if (_existingImageUrl != null && _existingImageUrl!.startsWith('http')) ...[
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                _existingImageUrl!,
-                height: 160,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-              ),
-            ),
-          ],
-        ],
+  Widget _buildStepLabel(String text, {required bool active, required Color color}) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w800,
+        color: active ? color : AppColors.textMuted,
       ),
     );
   }
@@ -385,37 +584,36 @@ class _IdentityUploadScreenState extends State<IdentityUploadScreen> {
 
     switch (status) {
       case IdentityStatus.verificado:
-        bg = Colors.green.shade50;
-        fg = Colors.green.shade800;
-        label = 'Verificado';
+        bg = AppColors.successSoftOf(context);
+        fg = AppColors.successOf(context);
+        label = '✓ Verificado';
         break;
       case IdentityStatus.pendiente:
-        bg = Colors.orange.shade50;
-        fg = Colors.orange.shade800;
+        bg = AppColors.secondarySoftOf(context);
+        fg = AppColors.secondaryOf(context);
         label = 'En Revisión';
         break;
       case IdentityStatus.rechazado:
-        bg = Colors.red.shade50;
-        fg = Colors.red.shade800;
+        bg = AppColors.errorSoftOf(context);
+        fg = AppColors.errorOf(context);
         label = 'Rechazado';
         break;
       case IdentityStatus.sinSubir:
-        bg = Colors.grey.shade100;
-        fg = Colors.grey.shade700;
-        label = 'Sin Documento';
+        bg = AppColors.elevatedOf(context);
+        fg = AppColors.textSecondaryOf(context);
+        label = 'Pendiente';
         break;
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: fg.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Text(
         label,
-        style: TextStyle(color: fg, fontWeight: FontWeight.bold, fontSize: 12),
+        style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 10.5),
       ),
     );
   }

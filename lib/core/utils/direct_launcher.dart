@@ -72,4 +72,42 @@ class DirectLauncher {
       }
     }
   }
+
+  /// Abre Google Maps / app de mapas con la ubicación exacta para guiar al prestador.
+  static Future<void> openMapsDirections({
+    required BuildContext context,
+    required double latitude,
+    required double longitude,
+    String? label,
+  }) async {
+    final query = '$latitude,$longitude';
+    final Uri mapsUri = Uri.parse(
+      'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(query)}',
+    );
+    try {
+      final launched = await launchUrl(
+        mapsUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'No se pudo abrir el mapa para ${label ?? query}.',
+            ),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al abrir ubicación en mapa: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
+  }
 }

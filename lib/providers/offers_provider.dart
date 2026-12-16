@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import '../models/service_offer_model.dart';
 import '../services/firestore_service.dart';
 import '../services/location_service.dart';
@@ -147,13 +148,17 @@ class OffersProvider extends ChangeNotifier {
     ),
   ];
 
-  OffersProvider() {
-    _initFirestoreStream();
+  StreamSubscription<List<ServiceOffer>>? _offersSub;
+
+  OffersProvider({bool listenToFirestore = true}) {
+    if (listenToFirestore) {
+      _initFirestoreStream();
+    }
   }
 
   void _initFirestoreStream() {
     try {
-      FirestoreService().streamOffers().listen((offersFromDb) {
+      _offersSub = FirestoreService().streamOffers().listen((offersFromDb) {
         if (offersFromDb.isNotEmpty) {
           _offers.clear();
           _offers.addAll(offersFromDb);
@@ -167,18 +172,73 @@ class OffersProvider extends ChangeNotifier {
     }
   }
 
+  @override
+  void dispose() {
+    _offersSub?.cancel();
+    super.dispose();
+  }
+
   String _searchQuery = '';
   String? _selectedCategoryId;
   String? _selectedSector;
   double? _maxPrice;
   double? _maxDistanceKm;
+  bool _onlyFavorites = false;
+  bool _sortByDistance = false;
+  final Set<String> _favoriteOfferIds = {};
+  String? _syncedUserId;
 
   String get searchQuery => _searchQuery;
   String? get selectedCategoryId => _selectedCategoryId;
   String? get selectedSector => _selectedSector;
   double? get maxPrice => _maxPrice;
   double? get maxDistanceKm => _maxDistanceKm;
-  bool get hasAdvancedFilters => _maxPrice != null || _maxDistanceKm != null;
+  bool get onlyFavorites => _onlyFavorites;
+  bool get sortByDistance => _sortByDistance;
+  Set<String> get favoriteOfferIds => Set.unmodifiable(_favoriteOfferIds);
+  int get favoritesCount => _favoriteOfferIds.length;
+  bool get hasAdvancedFilters =>
+      _maxPrice != null || _maxDistanceKm != null || _sortByDistance;
+
+  bool isFavorite(String offerId) => _favoriteOfferIds.contains(offerId);
+
+  /// Sincroniza los favoritos de la cuenta activa cargados desde Firestore (`users/{userId}`).
+  void syncFavoritesForUser(List<String> favoriteIds, {String? userId}) {
+    final incoming = favoriteIds.toSet();
+    final userChanged = _syncedUserId != userId;
+    final idsChanged = !setEquals(_favoriteOfferIds, incoming);
+
+    if (!userChanged && !idsChanged) return;
+
+    _syncedUserId = userId;
+    _favoriteOfferIds
+      ..clear()
+      ..addAll(incoming);
+
+    if (userId == null) {
+      _onlyFavorites = false;
+    }
+    notifyListeners();
+  }
+
+  void toggleFavorite(String offerId) {
+    if (_favoriteOfferIds.contains(offerId)) {
+      _favoriteOfferIds.remove(offerId);
+    } else {
+      _favoriteOfferIds.add(offerId);
+    }
+    notifyListeners();
+  }
+
+  void setOnlyFavorites(bool value) {
+    _onlyFavorites = value;
+    notifyListeners();
+  }
+
+  void setSortByDistance(bool value) {
+    _sortByDistance = value;
+    notifyListeners();
+  }
 
   List<ServiceOffer> get allOffers => List.unmodifiable(_offers);
 
@@ -187,8 +247,12 @@ class OffersProvider extends ChangeNotifier {
   }
 
   List<ServiceOffer> get filteredOffers {
-    return _offers.where((o) {
+    final result = _offers.where((o) {
       if (!o.isActive || o.isModerated) return false;
+
+      if (_onlyFavorites && !_favoriteOfferIds.contains(o.id)) {
+        return false;
+      }
 
       // Filter by category
       if (_selectedCategoryId != null && o.categoryId != _selectedCategoryId) {
@@ -231,6 +295,17 @@ class OffersProvider extends ChangeNotifier {
 
       return true;
     }).toList();
+
+    if (_sortByDistance) {
+      final loc = LocationService();
+      result.sort((a, b) {
+        final da = loc.calculateDistanceTo(a.latitude, a.longitude) ?? double.infinity;
+        final db = loc.calculateDistanceTo(b.latitude, b.longitude) ?? double.infinity;
+        return da.compareTo(db);
+      });
+    }
+
+    return result;
   }
 
   List<ServiceOffer> getOffersByProvider(String providerId) {
@@ -280,6 +355,24 @@ class OffersProvider extends ChangeNotifier {
     _selectedSector = null;
     _maxPrice = null;
     _maxDistanceKm = null;
+    _onlyFavorites = false;
+    _sortByDistance = false;
+    notifyListeners();
+  }
+
+  /// Oculta o reactiva las ofertas de un prestador cuando es suspendido/reactivado por la administración
+  void hideOffersByProvider(String providerId, bool hide) {
+    for (int i = 0; i < _offers.length; i++) {
+      if (_offers[i].providerId == providerId) {
+        final updated = _offers[i].copyWith(isActive: !hide, isModerated: hide);
+        _offers[i] = updated;
+        try {
+          FirestoreService().saveOffer(updated);
+        } catch (e) {
+          debugPrint('[OffersProvider] Error al actualizar visibilidad de oferta en Firestore: $e');
+        }
+      }
+    }
     notifyListeners();
   }
 

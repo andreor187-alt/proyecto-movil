@@ -46,3 +46,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Secretos y llaves de firma (nunca subir a GitHub)
+*.jks
+*.keystore
+android/key.properties
+*service-account*.json

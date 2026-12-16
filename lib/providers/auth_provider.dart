@@ -1,8 +1,13 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import '../core/utils/password_validator.dart';
+import '../models/security_event_model.dart';
 import '../models/user_model.dart';
 import '../services/firestore_service.dart';
 import '../services/auth_service.dart';
+import '../services/fraud_detection_service.dart';
+import '../services/realtime_push_service.dart';
 
 class AuthProvider extends ChangeNotifier {
   final List<UserModel> _allUsers = [];
@@ -10,39 +15,46 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
+  StreamSubscription<fb.User?>? _authSub;
+  StreamSubscription<List<UserModel>>? _usersSub;
+
   AuthProvider() {
     _initAuthListener();
     _initFirestoreStream();
   }
 
   void _initAuthListener() {
-    // Escuchar el estado de autenticación real de Firebase
-    FirebaseAuthService().authStateChanges.listen((fbUser) async {
-      if (fbUser != null) {
-        _isLoading = true;
-        notifyListeners();
-        final userFromDb = await FirestoreService().getUser(fbUser.uid);
-        if (userFromDb != null) {
-          _currentUser = userFromDb;
-          final idx = _allUsers.indexWhere((u) => u.id == userFromDb.id);
-          if (idx != -1) {
-            _allUsers[idx] = userFromDb;
-          } else {
-            _allUsers.add(userFromDb);
+    try {
+      // Escuchar el estado de autenticación real de Firebase
+      _authSub = FirebaseAuthService().authStateChanges.listen((fbUser) async {
+        if (fbUser != null) {
+          _isLoading = true;
+          notifyListeners();
+          final userFromDb = await FirestoreService().getUser(fbUser.uid);
+          if (userFromDb != null) {
+            _currentUser = userFromDb;
+            final idx = _allUsers.indexWhere((u) => u.id == userFromDb.id);
+            if (idx != -1) {
+              _allUsers[idx] = userFromDb;
+            } else {
+              _allUsers.add(userFromDb);
+            }
           }
+          _isLoading = false;
+          notifyListeners();
+        } else {
+          _currentUser = null;
+          notifyListeners();
         }
-        _isLoading = false;
-        notifyListeners();
-      } else {
-        _currentUser = null;
-        notifyListeners();
-      }
-    });
+      });
+    } catch (e) {
+      debugPrint('[AuthProvider] Firebase Auth aún no inicializado: $e');
+    }
   }
 
   void _initFirestoreStream() {
     try {
-      FirestoreService().streamUsers().listen((usersFromDb) {
+      _usersSub = FirestoreService().streamUsers().listen((usersFromDb) {
         if (usersFromDb.isNotEmpty) {
           for (final u in usersFromDb) {
             final idx = _allUsers.indexWhere((existing) => existing.id == u.id);
@@ -99,19 +111,37 @@ class AuthProvider extends ChangeNotifier {
         // Buscar el usuario en Cloud Firestore
         final userFromDb = await FirestoreService().getUser(uid);
         if (userFromDb != null) {
-          if (userFromDb.isSuspended) {
-            _errorMessage = 'Esta cuenta se encuentra suspendida por la administración de FleaMarket.';
+          var effectiveUser = userFromDb;
+          // Si una suspensión temporal ya expiró, reactiva automáticamente
+          if (effectiveUser.isSuspended && !effectiveUser.isCurrentlySuspended) {
+            effectiveUser = effectiveUser.copyWith(
+              isSuspended: false,
+              clearSuspensionMeta: true,
+            );
+            try {
+              await FirestoreService().saveUser(effectiveUser);
+            } catch (_) {}
+          }
+          if (effectiveUser.isCurrentlySuspended) {
+            final reasonPart = (effectiveUser.suspensionReason != null &&
+                    effectiveUser.suspensionReason!.trim().isNotEmpty)
+                ? ' Motivo: ${effectiveUser.suspensionReason!.trim()}'
+                : '';
+            _errorMessage =
+                'Esta cuenta se encuentra suspendida por la administración de FleaMarket.$reasonPart';
             _isLoading = false;
             notifyListeners();
             return false;
           }
-          _currentUser = userFromDb;
-          final idx = _allUsers.indexWhere((u) => u.id == userFromDb.id);
+          FraudDetectionService().resetLoginFailures(email);
+          _currentUser = effectiveUser;
+          final idx = _allUsers.indexWhere((u) => u.id == effectiveUser.id);
           if (idx != -1) {
-            _allUsers[idx] = userFromDb;
+            _allUsers[idx] = effectiveUser;
           } else {
-            _allUsers.add(userFromDb);
+            _allUsers.add(effectiveUser);
           }
+          _captureLoginSecurityMeta(effectiveUser);
           _isLoading = false;
           notifyListeners();
           return true;
@@ -146,6 +176,27 @@ class AuthProvider extends ChangeNotifier {
       } else {
         _errorMessage = e.message ?? 'Error al iniciar sesión.';
       }
+      if (FraudDetectionService().registerFailedLogin(email)) {
+        final fraud = FraudDetectionService();
+        fraud.fetchPublicIp().then((ip) {
+          FirestoreService()
+              .saveSecurityEvent(
+                SecurityEventModel(
+                  id: 'sec_login_${DateTime.now().millisecondsSinceEpoch}',
+                  eventType: SecurityEventType.loginFailed,
+                  riskLevel: SecurityRiskLevel.high,
+                  userId: email.trim().toLowerCase(),
+                  userName: email.trim(),
+                  ipAddress: ip,
+                  platform: fraud.currentPlatformLabel,
+                  details:
+                      'Múltiples intentos fallidos consecutivos de inicio de sesión (${e.code}) para $email.',
+                  createdAt: DateTime.now(),
+                ),
+              )
+              .catchError((_) {});
+        });
+      }
       _isLoading = false;
       notifyListeners();
       return false;
@@ -171,6 +222,14 @@ class AuthProvider extends ChangeNotifier {
     required UserRole role,
     String? bio,
   }) async {
+    final passEval = PasswordStrengthValidator.evaluate(password);
+    if (!passEval.isValid) {
+      _errorMessage = passEval.errorMessage ??
+          'La contraseña debe tener al menos 8 caracteres, mayúscula, minúscula, número y símbolo.';
+      notifyListeners();
+      return false;
+    }
+
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -229,9 +288,17 @@ class AuthProvider extends ChangeNotifier {
     return true;
   }
 
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _usersSub?.cancel();
+    super.dispose();
+  }
+
   void logout() async {
     _currentUser = null;
     notifyListeners();
+    RealtimePushService.cancelOngoingJob();
     try {
       await FirebaseAuthService().signOut();
     } catch (e) {
@@ -239,14 +306,165 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Envía un correo de recuperación de contraseña con Firebase Authentication
-  Future<bool> sendPasswordReset(String email) async {
+  /// Autenticación OAuth 2.0 con Google (Android / iOS / Web).
+  /// Si es la primera vez que ingresa la cuenta Google, crea automáticamente su perfil en Firestore.
+  Future<bool> loginWithGoogle({
+    UserRole defaultRole = UserRole.cliente,
+  }) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      await FirebaseAuthService().sendPasswordResetEmail(email: email.trim());
+      final credential = await FirebaseAuthService().signInWithGoogle();
+      final fbUser = credential?.user;
+      if (fbUser == null) {
+        _errorMessage = 'Inicio de sesión con Google cancelado.';
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+
+      final uid = fbUser.uid;
+      final userFromDb = await FirestoreService().getUser(uid);
+      if (userFromDb != null) {
+        var effectiveUser = userFromDb;
+        if (effectiveUser.isSuspended && !effectiveUser.isCurrentlySuspended) {
+          effectiveUser = effectiveUser.copyWith(
+            isSuspended: false,
+            clearSuspensionMeta: true,
+          );
+          try {
+            await FirestoreService().saveUser(effectiveUser);
+          } catch (_) {}
+        }
+        if (effectiveUser.isCurrentlySuspended) {
+          final reasonPart = (effectiveUser.suspensionReason != null &&
+                  effectiveUser.suspensionReason!.trim().isNotEmpty)
+              ? ' Motivo: ${effectiveUser.suspensionReason!.trim()}'
+              : '';
+          _errorMessage =
+              'Esta cuenta se encuentra suspendida por la administración de FleaMarket.$reasonPart';
+          _isLoading = false;
+          notifyListeners();
+          return false;
+        }
+        _currentUser = effectiveUser;
+        _updateUserInList(effectiveUser);
+        _captureLoginSecurityMeta(effectiveUser);
+      } else {
+        final newUser = UserModel(
+          id: uid,
+          name: (fbUser.displayName != null &&
+                  fbUser.displayName!.trim().isNotEmpty)
+              ? fbUser.displayName!.trim()
+              : (fbUser.email?.split('@').first ?? 'Usuario Google'),
+          email: fbUser.email ?? '',
+          phone: fbUser.phoneNumber ?? '',
+          role: defaultRole,
+          photoUrl: fbUser.photoURL,
+          createdAt: DateTime.now(),
+        );
+        await FirestoreService().saveUser(newUser);
+        _currentUser = newUser;
+        _allUsers.add(newUser);
+        _captureLoginSecurityMeta(newUser);
+      }
+
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } on fb.FirebaseAuthException catch (e) {
+      debugPrint('[AuthProvider] Google OAuth error: ${e.code} - ${e.message}');
+      if (e.code == 'popup-closed-by-user' ||
+          e.code == 'canceled' ||
+          e.code == 'web-context-canceled') {
+        _errorMessage = 'Inicio de sesión con Google cancelado.';
+      } else if (e.code == 'operation-not-allowed') {
+        _errorMessage =
+            'El acceso con Google OAuth debe habilitarse en Firebase Console → Authentication → Métodos de acceso → Google.';
+      } else if (e.code == 'account-exists-with-different-credential') {
+        _errorMessage =
+            'Este correo ya está registrado con correo y contraseña. Ingresa con tu clave habitual.';
+      } else if (e.code == 'unauthorized-domain') {
+        _errorMessage =
+            'Dominio no autorizado en Firebase Auth. Agrégalo en Authentication → Configuración → Dominios autorizados.';
+      } else {
+        _errorMessage = e.message ?? 'Error al autenticar con Google.';
+      }
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      debugPrint('[AuthProvider] Error general en Google OAuth: $e');
+      _errorMessage = 'No se pudo completar el acceso con Google. Verifica tu conexión.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Cambia la contraseña actual validando las reglas estrictas de contraseña segura.
+  Future<bool> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final passEval = PasswordStrengthValidator.evaluate(newPassword);
+    if (!passEval.isValid) {
+      _errorMessage = passEval.errorMessage ?? 'La nueva contraseña no es suficientemente segura.';
+      notifyListeners();
+      return false;
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await FirebaseAuthService().changePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } on fb.FirebaseAuthException catch (e) {
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        _errorMessage = 'La contraseña actual ingresada no es correcta.';
+      } else if (e.code == 'weak-password') {
+        _errorMessage = 'La nueva contraseña es muy débil según Firebase Auth.';
+      } else if (e.code == 'requires-recent-login') {
+        _errorMessage = 'Por seguridad, vuelve a iniciar sesión antes de cambiar tu contraseña.';
+      } else {
+        _errorMessage = e.message ?? 'No se pudo cambiar la contraseña.';
+      }
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = 'Error de conexión al actualizar la contraseña.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Envía un correo de recuperación de contraseña en español con Firebase Authentication
+  Future<bool> sendPasswordReset(String email) async {
+    final cleanEmail = email.trim();
+    if (cleanEmail.isEmpty ||
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(cleanEmail)) {
+      _errorMessage = 'Ingresa un correo electrónico con formato válido.';
+      notifyListeners();
+      return false;
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await FirebaseAuthService().sendPasswordResetEmail(email: cleanEmail);
       _isLoading = false;
       notifyListeners();
       return true;
@@ -254,8 +472,13 @@ class AuthProvider extends ChangeNotifier {
       debugPrint('[AuthProvider] Password reset error: ${e.code} - ${e.message}');
       if (e.code == 'user-not-found') {
         _errorMessage = 'No existe una cuenta registrada con este correo electrónico.';
-      } else if (e.code == 'invalid-email') {
+      } else if (e.code == 'invalid-email' || e.code == 'missing-email') {
         _errorMessage = 'El formato del correo electrónico no es válido.';
+      } else if (e.code == 'too-many-requests') {
+        _errorMessage =
+            'Demasiadas solicitudes seguidas. Espera unos minutos antes de volver a solicitar el correo.';
+      } else if (e.code == 'network-request-failed') {
+        _errorMessage = 'Sin conexión a internet. Verifica tu red e inténtalo de nuevo.';
       } else {
         _errorMessage = e.message ?? 'Error al enviar correo de recuperación.';
       }
@@ -304,7 +527,9 @@ class AuthProvider extends ChangeNotifier {
         if (fbAuthUser.displayName != name) {
           await fbAuthUser.updateDisplayName(name);
         }
-        if (photoUrl != null && photoUrl != fbAuthUser.photoURL) {
+        if (photoUrl != null &&
+            photoUrl.startsWith('http') &&
+            photoUrl != fbAuthUser.photoURL) {
           await fbAuthUser.updatePhotoURL(photoUrl);
         }
       }
@@ -321,18 +546,20 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Upload cedula for verification
-  void submitCedulaVerification({
+  /// Upload cedula for verification (con cédula cifrada en Firestore + huella SHA-256)
+  Future<bool> submitCedulaVerification({
     required String cedulaNumber,
     required String frontImagePath,
     String? backImagePath,
-  }) {
-    if (_currentUser == null) return;
+    String? imageSha256,
+  }) async {
+    if (_currentUser == null) return false;
 
     final updated = _currentUser!.copyWith(
       cedulaNumber: cedulaNumber,
       cedulaFrontUrl: frontImagePath,
       cedulaBackUrl: backImagePath,
+      cedulaImageSha256: imageSha256,
       identityStatus: IdentityStatus.pendiente,
     );
 
@@ -340,9 +567,13 @@ class AuthProvider extends ChangeNotifier {
     _currentUser = updated;
     notifyListeners();
     try {
-      FirestoreService().saveUser(updated);
+      await FirestoreService().saveUser(updated);
+      return true;
     } catch (e) {
       debugPrint('[AuthProvider] Error al actualizar cédula en Firestore: $e');
+      _errorMessage = 'No se pudo guardar en Firestore: $e';
+      notifyListeners();
+      return false;
     }
   }
 
@@ -371,11 +602,66 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Admin suspends or unsuspends account
-  void toggleAccountSuspension(String userId, bool suspend) {
+  /// Registra la IP pública de acceso sin bloquear el login y detecta multi-cuentas por IP.
+  Future<void> _captureLoginSecurityMeta(UserModel user) async {
+    try {
+      final fraud = FraudDetectionService();
+      final ip = await fraud.fetchPublicIp();
+      final updated = user.copyWith(
+        lastIpAddress: ip,
+        lastLoginAt: DateTime.now(),
+      );
+      final idx = _allUsers.indexWhere((u) => u.id == user.id);
+      if (idx != -1) _allUsers[idx] = updated;
+      if (_currentUser?.id == user.id) _currentUser = updated;
+      await FirestoreService().updateUserSecurityMeta(
+        userId: user.id,
+        ipAddress: ip,
+      );
+
+      final sharing = fraud.findUsersSharingIp(ip, _allUsers);
+      if (sharing.length >= 3) {
+        final evt = SecurityEventModel(
+          id: 'sec_ip_${DateTime.now().millisecondsSinceEpoch}',
+          eventType: SecurityEventType.multiAccountIp,
+          riskLevel: SecurityRiskLevel.medium,
+          userId: user.id,
+          userName: user.name,
+          ipAddress: ip,
+          platform: fraud.currentPlatformLabel,
+          details:
+              '${sharing.length} cuentas distintas (${sharing.map((u) => u.name).take(4).join(", ")}) operan desde la IP $ip.',
+          createdAt: DateTime.now(),
+        );
+        await FirestoreService().saveSecurityEvent(evt);
+      }
+    } catch (e) {
+      debugPrint('[AuthProvider] Aviso al registrar metadatos de IP: $e');
+    }
+  }
+
+  /// Admin suspends or unsuspends account (with optional reason & duration)
+  void toggleAccountSuspension(
+    String userId,
+    bool suspend, {
+    String? reason,
+    Duration? duration,
+  }) {
     final index = _allUsers.indexWhere((u) => u.id == userId);
     if (index != -1) {
-      final updated = _allUsers[index].copyWith(isSuspended: suspend);
+      final updated = suspend
+          ? _allUsers[index].copyWith(
+              isSuspended: true,
+              suspensionReason: (reason != null && reason.trim().isNotEmpty)
+                  ? reason.trim()
+                  : 'Suspensión preventiva por revisión administrativa.',
+              suspendedUntil:
+                  duration != null ? DateTime.now().add(duration) : null,
+            )
+          : _allUsers[index].copyWith(
+              isSuspended: false,
+              clearSuspensionMeta: true,
+            );
       _allUsers[index] = updated;
       if (_currentUser?.id == userId) {
         _currentUser = updated;
@@ -389,13 +675,19 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Update worker aggregate rating
-  void updateProviderRating(String providerId, double newRatingScore) {
+  /// Update worker aggregate rating (usa promedio exacto si se pasan las reseñas reales)
+  void updateProviderRating(
+    String providerId,
+    double newRatingScore, {
+    double? exactAverage,
+    int? exactCount,
+  }) {
     final index = _allUsers.indexWhere((u) => u.id == providerId);
     if (index != -1) {
       final u = _allUsers[index];
-      final newCount = u.reviewsCount + 1;
-      final newAverage = ((u.rating * u.reviewsCount) + newRatingScore) / newCount;
+      final newCount = exactCount ?? (u.reviewsCount + 1);
+      final newAverage = exactAverage ??
+          (((u.rating * u.reviewsCount) + newRatingScore) / newCount);
       final updated = u.copyWith(
         rating: double.parse(newAverage.toStringAsFixed(1)),
         reviewsCount: newCount,
@@ -418,5 +710,63 @@ class AuthProvider extends ChangeNotifier {
     if (index != -1) {
       _allUsers[index] = updated;
     }
+  }
+
+  /// Agrega una foto de trabajo terminado a la galería del portafolio del prestador (máx. 6).
+  Future<bool> addPortfolioPhoto(String imageUrl) async {
+    if (_currentUser == null) return false;
+    final current = List<String>.from(_currentUser!.portfolioUrls);
+    if (current.length >= 6) return false;
+    current.add(imageUrl);
+    final updated = _currentUser!.copyWith(portfolioUrls: current);
+    _currentUser = updated;
+    _updateUserInList(updated);
+    notifyListeners();
+    try {
+      await FirestoreService().saveUser(updated);
+    } catch (e) {
+      debugPrint('[AuthProvider] Error guardando galería en Firestore: $e');
+    }
+    return true;
+  }
+
+  /// Elimina una foto de la galería del portafolio del prestador.
+  Future<void> removePortfolioPhoto(String imageUrl) async {
+    if (_currentUser == null) return;
+    final current = List<String>.from(_currentUser!.portfolioUrls)
+      ..remove(imageUrl);
+    final updated = _currentUser!.copyWith(portfolioUrls: current);
+    _currentUser = updated;
+    _updateUserInList(updated);
+    notifyListeners();
+    try {
+      await FirestoreService().saveUser(updated);
+    } catch (e) {
+      debugPrint('[AuthProvider] Error eliminando foto de galería: $e');
+    }
+  }
+
+  /// Agrega o quita una oferta de los favoritos de la cuenta actual y persiste en Firestore (`users/{userId}`).
+  Future<bool> toggleFavoriteOffer(String offerId) async {
+    if (_currentUser == null) return false;
+    final current = List<String>.from(_currentUser!.favoriteOfferIds);
+    final bool isNowFavorite;
+    if (current.contains(offerId)) {
+      current.remove(offerId);
+      isNowFavorite = false;
+    } else {
+      current.add(offerId);
+      isNowFavorite = true;
+    }
+    final updated = _currentUser!.copyWith(favoriteOfferIds: current);
+    _currentUser = updated;
+    _updateUserInList(updated);
+    notifyListeners();
+    try {
+      await FirestoreService().saveUser(updated);
+    } catch (e) {
+      debugPrint('[AuthProvider] Error guardando favoritos en Firestore: $e');
+    }
+    return isNowFavorite;
   }
 }

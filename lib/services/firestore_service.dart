@@ -9,6 +9,8 @@ import '../models/review_model.dart';
 import '../models/report_model.dart';
 import '../models/audit_log_model.dart';
 import '../models/notification_model.dart';
+import '../models/job_request_model.dart';
+import '../models/security_event_model.dart';
 
 class FirestoreService {
   static final FirestoreService _instance = FirestoreService._internal();
@@ -47,6 +49,15 @@ class FirestoreService {
 
   CollectionReference<Map<String, dynamic>> get notificationsCol =>
       _firestore.collection('notifications');
+
+  CollectionReference<Map<String, dynamic>> get jobRequestsCol =>
+      _firestore.collection('job_requests');
+
+  CollectionReference<Map<String, dynamic>> get securityEventsCol =>
+      _firestore.collection('security_events');
+
+  CollectionReference<Map<String, dynamic>> get blockedIpsCol =>
+      _firestore.collection('blocked_ips');
 
   // ==========================================
   // TEST CONNECTION
@@ -162,12 +173,32 @@ class FirestoreService {
     await ordersCol.doc(orderId).update({'status': status.name});
   }
 
-  Future<void> validateOrderQr(String orderId) async {
-    await ordersCol.doc(orderId).update({
+  Future<void> validateOrderQr(
+    String orderId, {
+    double? finalPrice,
+    double? laborPrice,
+    double? materialsCost,
+    String? materialsMode,
+    String? materialsDetail,
+  }) async {
+    final payload = <String, dynamic>{
       'isQrValidated': true,
       'status': ServiceOrderStatus.completado.name,
       'completedAt': DateTime.now().toIso8601String(),
-    });
+    };
+    if (finalPrice != null && finalPrice > 0) payload['finalPrice'] = finalPrice;
+    if (laborPrice != null) payload['laborPrice'] = laborPrice;
+    if (materialsCost != null) payload['materialsCost'] = materialsCost;
+    if (materialsMode != null) payload['materialsMode'] = materialsMode;
+    if (materialsDetail != null) payload['materialsDetail'] = materialsDetail;
+
+    await ordersCol.doc(orderId).set(payload, SetOptions(merge: true));
+  }
+
+  Future<void> markOrderReadyForQr(String orderId, DateTime markedAt) async {
+    await ordersCol.doc(orderId).set({
+      'providerMarkedDoneAt': markedAt.toIso8601String(),
+    }, SetOptions(merge: true));
   }
 
   // ==========================================
@@ -179,9 +210,17 @@ class FirestoreService {
   }
 
   Future<void> saveReview(ReviewModel review) async {
-    await reviewsCol.doc(review.id).set(review.toJson());
-    // Mark order as reviewed
-    await ordersCol.doc(review.orderId).update({'clientReviewed': true});
+    await Future.wait([
+      reviewsCol.doc(review.id).set(review.toJson(), SetOptions(merge: true)),
+      ordersCol.doc(review.orderId).set(
+        {'clientReviewed': true},
+        SetOptions(merge: true),
+      ),
+    ]);
+  }
+
+  Future<void> deleteReview(String reviewId) async {
+    await reviewsCol.doc(reviewId).delete();
   }
 
   // ==========================================
@@ -240,6 +279,10 @@ class FirestoreService {
     await notificationsCol.doc(notifId).update({'isRead': true});
   }
 
+  Future<void> deleteNotification(String notifId) async {
+    await notificationsCol.doc(notifId).delete();
+  }
+
   Future<void> markAllNotificationsAsRead(String userId) async {
     try {
       final snap = await notificationsCol
@@ -254,5 +297,86 @@ class FirestoreService {
     } catch (e) {
       debugPrint('[FirestoreService] Error al marcar leídas: $e');
     }
+  }
+
+  // ==========================================
+  // OPEN JOB REQUESTS (ESTILO INDRIVE EN MAPA)
+  // ==========================================
+  Stream<List<JobRequest>> streamJobRequests() {
+    return jobRequestsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) =>
+            snap.docs.map((d) => JobRequest.fromJson(d.data())).toList());
+  }
+
+  Future<void> saveJobRequest(JobRequest request) async {
+    await jobRequestsCol
+        .doc(request.id)
+        .set(request.toJson(), SetOptions(merge: true));
+  }
+
+  Future<void> deleteJobRequest(String requestId) async {
+    await jobRequestsCol.doc(requestId).delete();
+  }
+
+  // ==========================================
+  // SEGURIDAD, ANTIFRAUDE (QR / IPs) Y FCM
+  // ==========================================
+  Future<void> updateUserFcmToken(String userId, String token) async {
+    await usersCol.doc(userId).set({
+      'fcmToken': token,
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> updateUserSecurityMeta({
+    required String userId,
+    required String ipAddress,
+  }) async {
+    await usersCol.doc(userId).set({
+      'lastIpAddress': ipAddress,
+      'lastLoginAt': DateTime.now().toIso8601String(),
+    }, SetOptions(merge: true));
+  }
+
+  Stream<List<SecurityEventModel>> streamSecurityEvents() {
+    return securityEventsCol
+        .orderBy('createdAt', descending: true)
+        .limit(150)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => SecurityEventModel.fromJson(d.data()))
+            .toList());
+  }
+
+  Future<void> saveSecurityEvent(SecurityEventModel event) async {
+    await securityEventsCol
+        .doc(event.id)
+        .set(event.toJson(), SetOptions(merge: true));
+  }
+
+  Future<void> resolveSecurityEvent(String eventId, bool resolved) async {
+    await securityEventsCol.doc(eventId).set({
+      'isResolved': resolved,
+    }, SetOptions(merge: true));
+  }
+
+  Stream<List<BlockedIpModel>> streamBlockedIps() {
+    return blockedIpsCol
+        .orderBy('blockedAt', descending: true)
+        .snapshots()
+        .map((snap) =>
+            snap.docs.map((d) => BlockedIpModel.fromJson(d.data())).toList());
+  }
+
+  Future<void> saveBlockedIp(BlockedIpModel blockedIp) async {
+    await blockedIpsCol
+        .doc(blockedIp.docId)
+        .set(blockedIp.toJson(), SetOptions(merge: true));
+  }
+
+  Future<void> deleteBlockedIp(String ipAddress) async {
+    final docId = ipAddress.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    await blockedIpsCol.doc(docId).delete();
   }
 }

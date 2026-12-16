@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/brand_widgets.dart';
 
 class ServiceCategory {
   final String id;
@@ -80,8 +81,28 @@ class ServiceCategory {
         return Icons.local_shipping;
       default:
         if (code != null) {
-          // ignore: non_const_argument_for_const_parameter
-          return IconData(code, fontFamily: 'MaterialIcons');
+          for (final opt in CategoryVisualStyle.tradeIconCatalog) {
+            if (opt.icon.codePoint == code) {
+              return opt.icon;
+            }
+          }
+          const fallbackIcons = <IconData>[
+            Icons.electric_bolt,
+            Icons.plumbing,
+            Icons.cleaning_services,
+            Icons.format_paint,
+            Icons.lock,
+            Icons.computer,
+            Icons.local_shipping,
+            Icons.build,
+            Icons.handyman_rounded,
+            Icons.home_repair_service_rounded,
+          ];
+          for (final icon in fallbackIcons) {
+            if (icon.codePoint == code) {
+              return icon;
+            }
+          }
         }
         return Icons.build;
     }
