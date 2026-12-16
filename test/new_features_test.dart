@@ -1025,17 +1025,17 @@ void main() {
     });
 
     test('AppReleaseConfig detecta correctamente si hay una actualización APK disponible', () {
-      const sameVersion = AppReleaseConfig(
-        latestVersion: '1.0.0',
-        latestBuildNumber: 1,
+      final sameVersion = AppReleaseConfig(
+        latestVersion: AppUpdateService.currentVersion,
+        latestBuildNumber: AppUpdateService.currentBuildNumber,
         downloadUrl: 'https://example.com/app-v1.apk',
         releaseNotes: 'Inicial',
       );
       expect(sameVersion.isUpdateAvailable, isFalse);
 
-      const newerVersion = AppReleaseConfig(
-        latestVersion: '1.0.1',
-        latestBuildNumber: 2,
+      final newerVersion = AppReleaseConfig(
+        latestVersion: '99.0.0',
+        latestBuildNumber: AppUpdateService.currentBuildNumber + 1,
         downloadUrl: 'https://example.com/app-v2.apk',
         releaseNotes: 'Mejoras',
         forceUpdate: true,
@@ -1043,8 +1043,11 @@ void main() {
       expect(newerVersion.isUpdateAvailable, isTrue);
 
       final parsed = AppReleaseConfig.fromJson(newerVersion.toJson());
-      expect(parsed.latestVersion, equals('1.0.1'));
-      expect(parsed.latestBuildNumber, equals(2));
+      expect(parsed.latestVersion, equals('99.0.0'));
+      expect(
+        parsed.latestBuildNumber,
+        equals(AppUpdateService.currentBuildNumber + 1),
+      );
       expect(parsed.forceUpdate, isTrue);
     });
   });
