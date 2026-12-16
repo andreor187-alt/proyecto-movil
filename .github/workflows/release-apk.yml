@@ -50,8 +50,8 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             mkdir -p "$HOME/.android"
-            echo "$KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
-            echo "Keystore restaurado correctamente."
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$HOME/.android/debug.keystore"
+            echo "Keystore restaurado correctamente ($(wc -c < "$HOME/.android/debug.keystore") bytes)."
           else
             echo "Aviso: ANDROID_KEYSTORE_BASE64 no configurado; usando keystore temporal."
           fi
