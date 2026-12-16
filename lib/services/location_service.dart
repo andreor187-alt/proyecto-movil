@@ -47,12 +47,29 @@ class LocationService extends ChangeNotifier {
         return null;
       }
 
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 10),
-        ),
-      );
+      // Primero intenta la última ubicación conocida para respuesta instantánea
+      Position? pos;
+      if (!kIsWeb) {
+        try {
+          pos = await Geolocator.getLastKnownPosition();
+          if (pos != null) {
+            _currentPosition = pos;
+            notifyListeners();
+          }
+        } catch (_) {}
+      }
+
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 5),
+          ),
+        );
+      } catch (e) {
+        if (pos == null) rethrow;
+        debugPrint('[LocationService] Usando última ubicación conocida por timeout: $e');
+      }
 
       _currentPosition = pos;
       _isLoading = false;

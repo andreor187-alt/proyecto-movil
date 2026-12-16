@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/category_model.dart';
 import '../services/firestore_service.dart';
@@ -94,13 +95,17 @@ class CategoriesProvider extends ChangeNotifier {
     ),
   ];
 
-  CategoriesProvider() {
-    _initFirestoreStream();
+  StreamSubscription<List<ServiceCategory>>? _categoriesSub;
+
+  CategoriesProvider({bool listenToFirestore = true}) {
+    if (listenToFirestore) {
+      _initFirestoreStream();
+    }
   }
 
   void _initFirestoreStream() {
     try {
-      FirestoreService().streamCategories().listen((catsFromDb) {
+      _categoriesSub = FirestoreService().streamCategories().listen((catsFromDb) {
         if (catsFromDb.isNotEmpty) {
           _categories.clear();
           _categories.addAll(catsFromDb);
@@ -112,6 +117,12 @@ class CategoriesProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint('[CategoriesProvider] Firestore no disponible: $e');
     }
+  }
+
+  @override
+  void dispose() {
+    _categoriesSub?.cancel();
+    super.dispose();
   }
 
   List<ServiceCategory> get categories => List.unmodifiable(_categories);
