@@ -31,10 +31,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("releaseKey") {
+            val ciKeystore = file("release-keystore.jks")
+            val homeKeystore = file("${System.getProperty("user.home")}/.android/debug.keystore")
+            storeFile = if (ciKeystore.exists()) ciKeystore else homeKeystore
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: "android"
+        }
+    }
+
     buildTypes {
         release {
-            // Signing with the debug keys for now so the APK can be installed directly for demos/testing.
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseKeyConfig = signingConfigs.getByName("releaseKey")
+            signingConfig = if (releaseKeyConfig.storeFile?.exists() == true) {
+                releaseKeyConfig
+            } else {
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

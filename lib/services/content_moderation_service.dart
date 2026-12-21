@@ -102,9 +102,12 @@ class ContentModerationService {
   factory ContentModerationService() => _instance;
   ContentModerationService._internal();
 
-  /// URL opcional de proxy (Cloudflare Worker / Cloud Function) si se desea sobreescribir Firebase AI.
-  static const String _workerEndpoint =
-      String.fromEnvironment('MODERATION_ENDPOINT_URL', defaultValue: '');
+  /// Proxy seguro en Cloudflare Workers (mantiene GEMINI_API_KEY fuera del APK
+  /// y opera de forma permanente en Android/Web/Windows sin depender de App Check ni Play Store).
+  static const String _workerEndpoint = String.fromEnvironment(
+    'MODERATION_ENDPOINT_URL',
+    defaultValue: 'https://fleamarket-moderation.materex2003.workers.dev',
+  );
 
   /// API Key opcional directa de Google AI Studio solo para pruebas manuales.
   static const String _geminiApiKey =
@@ -380,7 +383,25 @@ Responde EXCLUSIVAMENTE un objeto JSON válido con estas llaves:
       effectiveMime = detectImageMimeType(jpegBytes);
     }
 
-    // 2. Prioridad 1: Firebase AI Logic (Gemini Developer API en el proyecto Firebase)
+    // 2. Prioridad 1: Proxy seguro en Cloudflare Workers (permanente y sin App Check)
+    if (_workerEndpoint.trim().isNotEmpty) {
+      try {
+        return await _callWorkerModeration(
+          title: title,
+          description: description,
+          contextType: contextType,
+          imageBytes: preparedImage,
+          imageMimeType: effectiveMime,
+        );
+      } catch (e) {
+        lastAiError = e.toString();
+        debugPrint(
+          '[ContentModerationService] Cloudflare Worker no disponible ($e); probando Firebase AI Logic...',
+        );
+      }
+    }
+
+    // 3. Prioridad 2 (respaldo automático): Firebase AI Logic (Gemini Developer API)
     if (isFirebaseAiReady) {
       try {
         return await _callFirebaseAiLogic(
@@ -414,17 +435,8 @@ Responde EXCLUSIVAMENTE un objeto JSON válido con estas llaves:
       }
     }
 
-    // 3. Respaldo opcional: Worker o API key si se pasaron por --dart-define
+    // 4. Respaldo opcional directo por API key si se pasó por --dart-define
     try {
-      if (_workerEndpoint.trim().isNotEmpty) {
-        return await _callWorkerModeration(
-          title: title,
-          description: description,
-          contextType: contextType,
-          imageBytes: preparedImage,
-          imageMimeType: effectiveMime,
-        );
-      }
       if (_geminiApiKey.trim().isNotEmpty) {
         return await _callGeminiDirect(
           title: title,
@@ -545,6 +557,7 @@ Responde EXCLUSIVAMENTE un objeto JSON válido con estas llaves:
           final lower = e.toString().toLowerCase();
           final isAppCheckError = lower.contains('firebase_app_check') ||
               lower.contains('app_check') ||
+              lower.contains('app check') ||
               lower.contains('appcheck') ||
               lower.contains('too many attempts') ||
               lower.contains('attestation');

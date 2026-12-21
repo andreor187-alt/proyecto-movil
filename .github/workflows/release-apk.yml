@@ -51,8 +51,9 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             mkdir -p "$HOME/.android"
-            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$HOME/.android/debug.keystore"
-            echo "Keystore restaurado correctamente ($(wc -c < "$HOME/.android/debug.keystore") bytes)."
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > android/app/release-keystore.jks
+            cp android/app/release-keystore.jks "$HOME/.android/debug.keystore"
+            echo "Keystore restaurado en android/app/release-keystore.jks ($(wc -c < android/app/release-keystore.jks) bytes)."
           else
             echo "Aviso: ANDROID_KEYSTORE_BASE64 no configurado; usando keystore temporal."
           fi
@@ -72,7 +73,10 @@ jobs:
           flutter test
 
       - name: Compilar APKs optimizados (R8 + Split-per-ABI)
-        run: flutter build apk --release --split-per-abi
+        run: |
+          flutter build apk --release --split-per-abi
+          echo "=== Certificado con el que se firmó el APK ==="
+          keytool -printcert -jarfile build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | grep -E "SHA1:|SHA256:" || true
 
       - name: Publicar GitHub Release con los APKs
         id: create_release
