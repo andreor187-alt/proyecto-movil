@@ -125,6 +125,12 @@ class ContentModerationService {
 
   String? lastAiError;
 
+  /// Cachea si App Check local pudo emitir token en este dispositivo.
+  /// En APKs instalados fuera de Play Store (sideload), Play Integrity / Debug
+  /// puede lanzar "Too many attempts"; en ese caso se omite App Check en esta sesión
+  /// para permitir que Firebase AI Logic responda normalmente.
+  bool? _appCheckHealthy;
+
   bool get isFirebaseAiReady {
     try {
       return Firebase.apps.isNotEmpty;
@@ -455,6 +461,27 @@ Responde EXCLUSIVAMENTE un objeto JSON válido con estas llaves:
     return local;
   }
 
+  Future<FirebaseAppCheck?> _resolveHealthyAppCheck() async {
+    if (_appCheckHealthy == false) return null;
+    try {
+      final instance = FirebaseAppCheck.instance;
+      if (_appCheckHealthy == true) return instance;
+      final token = await instance.getToken().timeout(const Duration(seconds: 3));
+      if (token != null && token.isNotEmpty) {
+        _appCheckHealthy = true;
+        return instance;
+      }
+      _appCheckHealthy = false;
+      return null;
+    } catch (e) {
+      debugPrint(
+        '[ContentModerationService] App Check no disponible en este dispositivo ($e); usando Firebase AI Logic directo.',
+      );
+      _appCheckHealthy = false;
+      return null;
+    }
+  }
+
   Future<ModerationResult> _callFirebaseAiLogic({
     required String title,
     required String description,
@@ -462,12 +489,7 @@ Responde EXCLUSIVAMENTE un objeto JSON válido con estas llaves:
     Uint8List? imageBytes,
     required String imageMimeType,
   }) async {
-    FirebaseAppCheck? appCheck;
-    try {
-      appCheck = FirebaseAppCheck.instance;
-    } catch (_) {
-      appCheck = null;
-    }
+    var appCheck = await _resolveHealthyAppCheck();
 
     final promptText = _buildPrompt(
       title: title,
@@ -491,44 +513,64 @@ Responde EXCLUSIVAMENTE un objeto JSON válido con estas llaves:
     GenerateContentResponse? response;
 
     for (final modelName in modelsToTry) {
-      try {
-        final model = FirebaseAI.googleAI(appCheck: appCheck).generativeModel(
-          model: modelName,
-          generationConfig: GenerationConfig(
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-          ),
-          // Permite que el modelo evalúe la imagen y devuelva nuestro JSON con el motivo exacto
-          safetySettings: [
-            SafetySetting(
-                HarmCategory.dangerousContent, HarmBlockThreshold.none, null),
-            SafetySetting(
-                HarmCategory.sexuallyExplicit, HarmBlockThreshold.none, null),
-            SafetySetting(HarmCategory.harassment, HarmBlockThreshold.none, null),
-            SafetySetting(HarmCategory.hateSpeech, HarmBlockThreshold.none, null),
-          ],
-        );
+      for (int attempt = 0; attempt < 2; attempt++) {
+        try {
+          final aiInstance = FirebaseAI.googleAI(appCheck: appCheck);
+          // Sincroniza explícitamente porque FirebaseAI.googleAI cachea la instancia singleton.
+          aiInstance.appCheck = appCheck;
+          final model = aiInstance.generativeModel(
+            model: modelName,
+            generationConfig: GenerationConfig(
+              temperature: 0.1,
+              responseMimeType: 'application/json',
+            ),
+            // Permite que el modelo evalúe la imagen y devuelva nuestro JSON con el motivo exacto
+            safetySettings: [
+              SafetySetting(
+                  HarmCategory.dangerousContent, HarmBlockThreshold.none, null),
+              SafetySetting(
+                  HarmCategory.sexuallyExplicit, HarmBlockThreshold.none, null),
+              SafetySetting(HarmCategory.harassment, HarmBlockThreshold.none, null),
+              SafetySetting(HarmCategory.hateSpeech, HarmBlockThreshold.none, null),
+            ],
+          );
 
-        response = await model
-            .generateContent([Content.multi(parts)])
-            .timeout(const Duration(seconds: 15));
-        _resolvedGeminiModel = modelName;
-        break;
-      } catch (e) {
-        lastModelError = e;
-        final lower = e.toString().toLowerCase();
-        final isModelAvailabilityError = lower.contains('no longer available') ||
-            lower.contains('not found') ||
-            lower.contains('404') ||
-            lower.contains('deprecated') ||
-            lower.contains('not supported for generatecontent');
-        if (!isModelAvailabilityError) {
-          rethrow;
+          response = await model
+              .generateContent([Content.multi(parts)])
+              .timeout(const Duration(seconds: 15));
+          _resolvedGeminiModel = modelName;
+          break;
+        } catch (e) {
+          lastModelError = e;
+          final lower = e.toString().toLowerCase();
+          final isAppCheckError = lower.contains('firebase_app_check') ||
+              lower.contains('app_check') ||
+              lower.contains('appcheck') ||
+              lower.contains('too many attempts') ||
+              lower.contains('attestation');
+          if (isAppCheckError && appCheck != null && attempt == 0) {
+            debugPrint(
+              '[ContentModerationService] Error de App Check en $modelName; reintentando sin App Check.',
+            );
+            _appCheckHealthy = false;
+            appCheck = null;
+            continue;
+          }
+          final isModelAvailabilityError = lower.contains('no longer available') ||
+              lower.contains('not found') ||
+              lower.contains('404') ||
+              lower.contains('deprecated') ||
+              lower.contains('not supported for generatecontent');
+          if (!isModelAvailabilityError) {
+            rethrow;
+          }
+          debugPrint(
+            '[ContentModerationService] Modelo "$modelName" no disponible, probando siguiente...',
+          );
+          break;
         }
-        debugPrint(
-          '[ContentModerationService] Modelo "$modelName" no disponible, probando siguiente...',
-        );
       }
+      if (response != null) break;
     }
 
     if (response == null) {

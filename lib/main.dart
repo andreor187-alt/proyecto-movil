@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
@@ -52,12 +53,18 @@ void main() async {
       );
     } catch (_) {}
 
-    // Activa Firebase App Check en segundo plano sin bloquear el primer frame del Splash
+    // Activa Firebase App Check en segundo plano sin bloquear el primer frame del Splash.
+    // En compilaciones debug usa proveedor de depuración; en APK release usa Play Integrity
+    // para evitar el error "Too many attempts" de tokens debug no registrados en otros teléfonos.
     unawaited(
       FirebaseAppCheck.instance
           .activate(
-            androidProvider: AndroidProvider.debug,
-            appleProvider: AppleProvider.debug,
+            androidProvider: kDebugMode
+                ? AndroidProvider.debug
+                : AndroidProvider.playIntegrity,
+            appleProvider: kDebugMode
+                ? AppleProvider.debug
+                : AppleProvider.deviceCheck,
             webProvider: ReCaptchaV3Provider('recaptcha-v3-debug-mode'),
           )
           .then((_) => debugPrint('[Firebase App Check] Activado correctamente.'))

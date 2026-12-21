@@ -15,6 +15,7 @@ import '../../providers/notifications_provider.dart';
 import '../../providers/offers_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../../services/content_moderation_service.dart';
 import '../../services/qr_receipt_pdf_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/active_job_banner.dart';
@@ -62,6 +63,37 @@ class _ProviderMainScreenState extends State<ProviderMainScreen> {
       final file = await StorageService().pickImage(source: ImageSource.gallery);
       if (file == null || !mounted) return;
       setState(() => _uploadingPortfolio = true);
+
+      // Revisión automática IA de la foto antes de subirla a la galería pública
+      final rawBytes = await file.readAsBytes();
+      final modResult = await ContentModerationService().moderatePublication(
+        title: 'Foto de galería de trabajos (${user.name})',
+        description: user.bio ?? '',
+        contextType: 'foto_portafolio',
+        imageBytes: rawBytes,
+      );
+      if (!mounted) return;
+      if (!modResult.approved) {
+        setState(() => _uploadingPortfolio = false);
+        showDialog(
+          context: context,
+          builder: (alertCtx) => AlertDialog(
+            title: const Text(
+              'Imagen bloqueada automáticamente',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            content: Text(modResult.reason),
+            actions: [
+              ElevatedButton(
+                onPressed: () => Navigator.pop(alertCtx),
+                child: const Text('Entendido'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+
       final url = await StorageService().uploadPortfolioPhoto(
         userId: user.id,
         file: file,
