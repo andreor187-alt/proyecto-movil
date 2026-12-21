@@ -545,6 +545,7 @@ Responde EXCLUSIVAMENTE un objeto JSON válido con estas llaves:
           final lower = e.toString().toLowerCase();
           final isAppCheckError = lower.contains('firebase_app_check') ||
               lower.contains('app_check') ||
+              lower.contains('app check') ||
               lower.contains('appcheck') ||
               lower.contains('too many attempts') ||
               lower.contains('attestation');
