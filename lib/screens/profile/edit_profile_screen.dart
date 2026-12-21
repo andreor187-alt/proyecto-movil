@@ -8,6 +8,7 @@ import '../../core/utils/password_validator.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/app_update_service.dart';
+import '../../services/content_moderation_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/brand_widgets.dart';
 import '../provider/identity_upload_screen.dart';
@@ -333,6 +334,35 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     });
 
     try {
+      // Revisión automática IA de foto de perfil, nombre y biografía antes de guardar
+      final modResult = await ContentModerationService().moderatePublication(
+        title: _nameController.text.trim(),
+        description: _bioController.text.trim(),
+        contextType: 'perfil_usuario',
+        imageBytes: _removePhoto ? null : _selectedImageBytes,
+      );
+      if (!mounted) return;
+      if (!modResult.approved) {
+        setState(() => _isSaving = false);
+        showDialog(
+          context: context,
+          builder: (alertCtx) => AlertDialog(
+            title: const Text(
+              'Contenido bloqueado automáticamente',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            content: Text(modResult.reason),
+            actions: [
+              ElevatedButton(
+                onPressed: () => Navigator.pop(alertCtx),
+                child: const Text('Corregir'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+
       String? finalPhotoUrl = user.photoUrl;
 
       if (_removePhoto) {
