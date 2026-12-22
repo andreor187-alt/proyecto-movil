@@ -12,6 +12,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/categories_provider.dart';
 import '../../providers/job_requests_provider.dart';
 import '../../providers/notifications_provider.dart';
+import '../../providers/offers_provider.dart';
 import '../../services/content_moderation_service.dart';
 import '../../services/location_service.dart';
 import '../../widgets/brand_widgets.dart';
@@ -559,17 +560,49 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
   Widget build(BuildContext context) {
     final jobReqProv = Provider.of<JobRequestsProvider>(context);
     final catProv = Provider.of<CategoriesProvider>(context);
+    final offersProv = Provider.of<OffersProvider>(context);
     final locService = Provider.of<LocationService>(context);
     final auth = Provider.of<AuthProvider>(context);
     final currentProviderId = auth.currentUser?.id ?? '';
 
-    final openRequests = jobReqProv.getOpenRequestsByCategory(_selectedCategoryId);
-    final totalOpen = jobReqProv.openRequests.length;
+    // Determinar automáticamente las categorías/oficios que ofrece este prestador
+    final myOffers = offersProv.getOffersByProvider(currentProviderId);
+    final providerCategoryIds = myOffers
+        .map((o) => o.categoryId.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final providerCategoryNames = myOffers
+        .map((o) => o.categoryName.trim().toLowerCase())
+        .where((name) => name.isNotEmpty)
+        .toSet();
+    final hasPublishedServices =
+        providerCategoryIds.isNotEmpty || providerCategoryNames.isNotEmpty;
+
+    final providerCategories = catProv.activeCategories.where((cat) {
+      return providerCategoryIds.contains(cat.id) ||
+          providerCategoryNames.contains(cat.name.trim().toLowerCase());
+    }).toList();
+
+    final effectiveSelectedCatId = (_selectedCategoryId != null &&
+            providerCategoryIds.contains(_selectedCategoryId))
+        ? _selectedCategoryId
+        : null;
+
+    final allMatchingOpen = jobReqProv.getOpenRequestsForProviderCategories(
+      allowedCategoryIds: providerCategoryIds,
+      allowedCategoryNames: providerCategoryNames,
+    );
+    final openRequests = jobReqProv.getOpenRequestsForProviderCategories(
+      allowedCategoryIds: providerCategoryIds,
+      allowedCategoryNames: providerCategoryNames,
+      selectedCategoryId: effectiveSelectedCatId,
+    );
+    final totalOpen = allMatchingOpen.length;
     final isDark = AppColors.isDark(context);
 
     return Column(
       children: [
-        // Barra superior: filtro de categorías + switch Mapa / Lista
+        // Barra superior: filtro solo con las categorías del prestador + switch Mapa / Lista
         Container(
           color: AppColors.surfaceOf(context),
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -582,16 +615,18 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
                     children: [
                       _catChip(
                         context,
-                        label: 'Todas ($totalOpen)',
-                        selected: _selectedCategoryId == null,
+                        label: hasPublishedServices
+                            ? 'Mis oficios ($totalOpen)'
+                            : 'Sin oficios publicados',
+                        selected: effectiveSelectedCatId == null,
                         onTap: () => setState(() => _selectedCategoryId = null),
                       ),
-                      ...catProv.activeCategories.map((cat) {
+                      ...providerCategories.map((cat) {
                         final style = CategoryVisualStyle.resolve(
                           '${cat.id} ${cat.name}',
                           customIcon: cat.icon,
                         );
-                        final sel = _selectedCategoryId == cat.id;
+                        final sel = effectiveSelectedCatId == cat.id;
                         return Padding(
                           padding: const EdgeInsets.only(left: 6),
                           child: _catChip(
@@ -639,12 +674,14 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
                   locService: locService,
                   currentProviderId: currentProviderId,
                   isDark: isDark,
+                  hasPublishedServices: hasPublishedServices,
                 )
               : _buildListView(
                   context,
                   openRequests: openRequests,
                   locService: locService,
                   currentProviderId: currentProviderId,
+                  hasPublishedServices: hasPublishedServices,
                 ),
         ),
       ],
@@ -657,6 +694,7 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
     required LocationService locService,
     required String currentProviderId,
     required bool isDark,
+    required bool hasPublishedServices,
   }) {
     return Stack(
       children: [
@@ -806,7 +844,9 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
                   border: Border.all(color: AppColors.borderOf(context)),
                 ),
                 child: Text(
-                  'Sin necesidades abiertas en este momento. Cuando un cliente publique una solicitud, aparecerá aquí en vivo.',
+                  !hasPublishedServices
+                      ? 'Publica al menos un servicio en "Mis Ofertas" para recibir y cotizar solicitudes de clientes de tu categoría.'
+                      : 'Sin necesidades abiertas para tus categorías en este momento. Cuando un cliente solicite tu oficio, aparecerá aquí en vivo.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
@@ -893,6 +933,7 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
     required List<JobRequest> openRequests,
     required LocationService locService,
     required String currentProviderId,
+    required bool hasPublishedServices,
   }) {
     if (openRequests.isEmpty) {
       return Center(
@@ -910,14 +951,19 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
                   border: Border.all(color: AppColors.borderOf(context)),
                 ),
                 child: Icon(
-                  Icons.map_outlined,
+                  hasPublishedServices
+                      ? Icons.map_outlined
+                      : Icons.work_outline_rounded,
                   size: 30,
                   color: AppColors.primaryOf(context),
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                'No hay solicitudes abiertas de clientes',
+                hasPublishedServices
+                    ? 'No hay solicitudes abiertas de tu categoría'
+                    : 'Aún no tienes oficios publicados',
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
@@ -926,7 +972,9 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Cuando un cliente publique un trabajo en Riobamba, aparecerá aquí y en el mapa para que envíes tu precio.',
+                hasPublishedServices
+                    ? 'Solo te mostramos necesidades que coinciden con las categorías de tus servicios en "Mis Ofertas".'
+                    : 'Publica al menos un servicio en "Mis Ofertas" para recibir y cotizar solicitudes de clientes de tu categoría.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,

@@ -11,6 +11,8 @@ import '../../models/category_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/categories_provider.dart';
 import '../../providers/job_requests_provider.dart';
+import '../../providers/notifications_provider.dart';
+import '../../providers/offers_provider.dart';
 import '../../services/content_moderation_service.dart';
 import '../../services/location_service.dart';
 import '../../services/storage_service.dart';
@@ -201,7 +203,7 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
 
     if (!mounted) return;
 
-    jobReqProv.publishRequest(
+    final createdReq = jobReqProv.publishRequest(
       clientId: user.id,
       clientName: user.name,
       clientPhone: user.phone,
@@ -215,6 +217,31 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
       addressReference: _referenceController.text.trim(),
       scheduledDate: _selectedDate,
     );
+
+    // Notificar únicamente a los prestadores que tienen servicios publicados en esta categoría
+    final offersProv = Provider.of<OffersProvider>(context, listen: false);
+    final notifProv = Provider.of<NotificationsProvider>(context, listen: false);
+    final targetCatLower = chosenCat.name.trim().toLowerCase();
+    final matchingProviderIds = offersProv.allOffers
+        .where((o) =>
+            !o.isModerated &&
+            o.providerId.isNotEmpty &&
+            o.providerId != user.id &&
+            (o.categoryId == chosenCat.id ||
+                o.categoryName.trim().toLowerCase() == targetCatLower))
+        .map((o) => o.providerId)
+        .toSet();
+
+    for (final providerId in matchingProviderIds) {
+      notifProv.addNotification(
+        targetUserId: providerId,
+        title: 'Nueva solicitud de ${chosenCat.name}',
+        message:
+            '${user.name} necesita "${createdReq.title}" en Riobamba. Abre Solicitudes para enviar tu cotización.',
+        type: 'job_request',
+        relatedId: createdReq.id,
+      );
+    }
 
     if (!mounted) return;
     setState(() => _isSubmitting = false);
