@@ -1,16 +1,10 @@
 /**
  * Cloudflare Worker — Despachador gratuito de Notificaciones Push FCM HTTP v1
- * para FleaMarket Riobamba (no requiere plan Blaze ni Cloud Functions).
+ * para FleaMarket Riobamba (funciona incluso con la app Android 100 % cerrada).
  *
- * Despliegue:
- * 1. Crea un Worker gratuito en Cloudflare y pega este código.
- * 2. En Firebase Console -> Configuración del proyecto -> Cuentas de servicio -> Generar nueva clave privada (JSON).
- * 3. Agrega en Cloudflare Worker Secrets:
- *    - FIREBASE_PROJECT_ID = fleamarket-riobamba
- *    - FIREBASE_CLIENT_EMAIL = <client_email del JSON>
- *    - FIREBASE_PRIVATE_KEY = <private_key del JSON>
- * 4. Ejecuta Flutter con:
- *    flutter run --dart-define=FCM_DISPATCH_URL=https://tu-worker.workers.dev
+ * Secreto recomendado en Cloudflare Dashboard -> Runtime variables and secrets:
+ * - FIREBASE_SERVICE_ACCOUNT_JSON (el JSON completo de cuenta de servicio de Firebase)
+ *   (También soporta los 3 secretos individuales FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY).
  */
 
 function base64UrlEncode(data) {
@@ -18,6 +12,25 @@ function base64UrlEncode(data) {
   let binary = '';
   for (const b of bytes) binary += String.fromCharCode(b);
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function resolveServiceAccount(env) {
+  if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    return {
+      projectId: sa.project_id || env.FIREBASE_PROJECT_ID || 'fleamarket-riobamba',
+      clientEmail: sa.client_email,
+      privateKey: sa.private_key,
+    };
+  }
+  if (env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY) {
+    return {
+      projectId: env.FIREBASE_PROJECT_ID || 'fleamarket-riobamba',
+      clientEmail: env.FIREBASE_CLIENT_EMAIL,
+      privateKey: env.FIREBASE_PRIVATE_KEY,
+    };
+  }
+  return null;
 }
 
 async function importPrivateKey(pem) {
@@ -38,12 +51,12 @@ async function importPrivateKey(pem) {
   );
 }
 
-async function getGoogleAccessToken(env) {
+async function getGoogleAccessToken(sa) {
   const now = Math.floor(Date.now() / 1000);
   const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const claim = base64UrlEncode(
     JSON.stringify({
-      iss: env.FIREBASE_CLIENT_EMAIL,
+      iss: sa.clientEmail,
       scope: 'https://www.googleapis.com/auth/firebase.messaging',
       aud: 'https://oauth2.googleapis.com/token',
       iat: now,
@@ -51,7 +64,7 @@ async function getGoogleAccessToken(env) {
     })
   );
   const signingInput = `${header}.${claim}`;
-  const key = await importPrivateKey(env.FIREBASE_PRIVATE_KEY);
+  const key = await importPrivateKey(sa.privateKey);
   const signature = await crypto.subtle.sign(
     'RSASSA-PKCS1-v1_5',
     key,
@@ -65,6 +78,9 @@ async function getGoogleAccessToken(env) {
     body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
   });
   const tokenJson = await tokenRes.json();
+  if (!tokenJson.access_token) {
+    throw new Error('OAuth error: ' + JSON.stringify(tokenJson));
+  }
   return tokenJson.access_token;
 }
 
@@ -72,24 +88,48 @@ export default {
   async fetch(request, env) {
     const cors = {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
     };
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
+    if (request.method === 'GET') {
+      let configured = false;
+      try {
+        configured = Boolean(resolveServiceAccount(env));
+      } catch (_) {}
+      return new Response(
+        JSON.stringify({
+          service: 'FleaMarket Riobamba — FCM Push Dispatcher',
+          status: 'ok',
+          configured,
+        }),
+        { status: 200, headers: cors }
+      );
+    }
+
     if (request.method !== 'POST') {
       return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers: cors });
     }
 
     try {
+      const sa = resolveServiceAccount(env);
+      if (!sa) {
+        return new Response(
+          JSON.stringify({ error: 'FIREBASE_SERVICE_ACCOUNT_JSON no configurado en Cloudflare.' }),
+          { status: 500, headers: cors }
+        );
+      }
+
       const { token, title, body, payload } = await request.json();
       if (!token || !title) {
         return new Response(JSON.stringify({ error: 'Missing token or title' }), { status: 400, headers: cors });
       }
-      const accessToken = await getGoogleAccessToken(env);
-      const projectId = env.FIREBASE_PROJECT_ID || 'fleamarket-riobamba';
+
+      const accessToken = await getGoogleAccessToken(sa);
       const fcmRes = await fetch(
-        `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
+        `https://fcm.googleapis.com/v1/projects/${sa.projectId}/messages:send`,
         {
           method: 'POST',
           headers: {
@@ -118,6 +158,7 @@ export default {
         headers: cors,
       });
     } catch (err) {
+      console.error(JSON.stringify({ event: 'fcm_dispatch_error', message: String(err) }));
       return new Response(JSON.stringify({ error: String(err) }), { status: 500, headers: cors });
     }
   },
