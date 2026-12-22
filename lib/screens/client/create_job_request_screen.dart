@@ -11,9 +11,12 @@ import '../../models/category_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/categories_provider.dart';
 import '../../providers/job_requests_provider.dart';
+import '../../providers/notifications_provider.dart';
+import '../../providers/offers_provider.dart';
 import '../../services/content_moderation_service.dart';
 import '../../services/location_service.dart';
 import '../../services/storage_service.dart';
+import '../../widgets/adaptive_map_tile_layer.dart';
 import '../../widgets/brand_widgets.dart';
 
 /// Pantalla para que el Cliente publique una necesidad de trabajo (sin precio fijo)
@@ -201,7 +204,7 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
 
     if (!mounted) return;
 
-    jobReqProv.publishRequest(
+    final createdReq = jobReqProv.publishRequest(
       clientId: user.id,
       clientName: user.name,
       clientPhone: user.phone,
@@ -216,6 +219,31 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
       scheduledDate: _selectedDate,
     );
 
+    // Notificar únicamente a los prestadores que tienen servicios publicados en esta categoría
+    final offersProv = Provider.of<OffersProvider>(context, listen: false);
+    final notifProv = Provider.of<NotificationsProvider>(context, listen: false);
+    final targetCatLower = chosenCat.name.trim().toLowerCase();
+    final matchingProviderIds = offersProv.allOffers
+        .where((o) =>
+            !o.isModerated &&
+            o.providerId.isNotEmpty &&
+            o.providerId != user.id &&
+            (o.categoryId == chosenCat.id ||
+                o.categoryName.trim().toLowerCase() == targetCatLower))
+        .map((o) => o.providerId)
+        .toSet();
+
+    for (final providerId in matchingProviderIds) {
+      notifProv.addNotification(
+        targetUserId: providerId,
+        title: 'Nueva solicitud de ${chosenCat.name}',
+        message:
+            '${user.name} necesita "${createdReq.title}" en Riobamba. Abre Solicitudes para enviar tu cotización.',
+        type: 'job_request',
+        relatedId: createdReq.id,
+      );
+    }
+
     if (!mounted) return;
     setState(() => _isSubmitting = false);
     Navigator.pop(context, true);
@@ -229,8 +257,6 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
         ? _selectedCategoryId
         : (activeCats.isNotEmpty ? activeCats.first.id : null);
     _selectedCategoryId ??= effectiveCatId;
-
-    final isDark = AppColors.isDark(context);
 
     return Scaffold(
       appBar: const BrandGradientAppBar(
@@ -449,6 +475,10 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
                                   initialZoom: 15.2,
                                   minZoom: AppConstants.minZoom,
                                   maxZoom: AppConstants.maxZoom,
+                                  backgroundColor:
+                                      AdaptiveMapTileLayer.backgroundColorFor(
+                                    context,
+                                  ),
                                   onTap: (_, latLng) {
                                     setState(() {
                                       _selectedPoint = latLng;
@@ -457,26 +487,7 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
                                   },
                                 ),
                                 children: [
-                                  TileLayer(
-                                    urlTemplate: AppConstants.osmTileUrl,
-                                    userAgentPackageName:
-                                        AppConstants.userAgentPackageName,
-                                    tileBuilder: isDark
-                                        ? (context, tileWidget, tile) {
-                                            return ColorFiltered(
-                                              colorFilter: const ColorFilter.matrix(
-                                                <double>[
-                                                  -0.86, 0, 0, 0, 218,
-                                                  0, -0.82, 0, 0, 232,
-                                                  0, 0, -0.78, 0, 240,
-                                                  0, 0, 0, 1, 0,
-                                                ],
-                                              ),
-                                              child: tileWidget,
-                                            );
-                                          }
-                                        : null,
-                                  ),
+                                  const AdaptiveMapTileLayer(),
                                   MarkerLayer(
                                     markers: [
                                       Marker(

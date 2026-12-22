@@ -7,6 +7,7 @@ import 'package:flea_market/core/utils/ecuador_cedula_validator.dart';
 import 'package:flea_market/core/utils/notification_router.dart';
 import 'package:flea_market/core/utils/password_validator.dart';
 import 'package:flea_market/core/utils/provider_ranking_helper.dart';
+import 'package:flea_market/models/category_suggestion_model.dart';
 import 'package:flea_market/models/job_request_model.dart';
 import 'package:flea_market/models/notification_model.dart';
 import 'package:flea_market/models/review_model.dart';
@@ -14,6 +15,8 @@ import 'package:flea_market/models/security_event_model.dart';
 import 'package:flea_market/models/service_order_model.dart';
 import 'package:flea_market/models/user_model.dart';
 import 'package:flea_market/providers/admin_provider.dart';
+import 'package:flea_market/providers/auth_provider.dart';
+import 'package:flea_market/providers/categories_provider.dart';
 import 'package:flea_market/providers/job_requests_provider.dart';
 import 'package:flea_market/providers/notifications_provider.dart';
 import 'package:flea_market/providers/offers_provider.dart';
@@ -1049,6 +1052,195 @@ void main() {
         equals(AppUpdateService.currentBuildNumber + 1),
       );
       expect(parsed.forceUpdate, isTrue);
+    });
+  });
+
+  group('Filtro de solicitudes por categorías del prestador y gestión de roles Admin', () {
+    test('getOpenRequestsForProviderCategories muestra solo solicitudes de los oficios del prestador', () {
+      final jobProv = JobRequestsProvider();
+
+      final reqPlomeria = jobProv.publishRequest(
+        clientId: 'cli_cat_1',
+        clientName: 'María',
+        clientPhone: '0991000001',
+        categoryId: 'cat_plomeria',
+        categoryName: 'Plomería y Tuberías',
+        title: 'Tubería rota en cocina',
+        description: 'Fuga bajo el fregadero.',
+        latitude: -1.6635,
+        longitude: -78.6546,
+        addressReference: 'Av. Lizarzaburu',
+        scheduledDate: DateTime(2026, 12, 25, 10, 0),
+      );
+
+      final reqElectricidad = jobProv.publishRequest(
+        clientId: 'cli_cat_2',
+        clientName: 'Carlos',
+        clientPhone: '0991000002',
+        categoryId: 'cat_electricidad',
+        categoryName: 'Electricidad y Redes',
+        title: 'Cortocircuito en sala',
+        description: 'Saltó el breaker principal.',
+        latitude: -1.6640,
+        longitude: -78.6550,
+        addressReference: 'Sector La Condamine',
+        scheduledDate: DateTime(2026, 12, 25, 11, 0),
+      );
+
+      // Prestador sin servicios publicados -> no debe ver ninguna solicitud
+      final emptyForNoServices = jobProv.getOpenRequestsForProviderCategories(
+        allowedCategoryIds: const {},
+        allowedCategoryNames: const {},
+      );
+      expect(emptyForNoServices, isEmpty);
+
+      // Prestador solo de Plomería -> solo ve Plomería, NO Electricidad
+      final plomeriaOnly = jobProv.getOpenRequestsForProviderCategories(
+        allowedCategoryIds: const {'cat_plomeria'},
+      );
+      expect(plomeriaOnly.any((r) => r.id == reqPlomeria.id), isTrue);
+      expect(plomeriaOnly.any((r) => r.id == reqElectricidad.id), isFalse);
+
+      // Coincidencia por nombre de categoría (insensible a mayúsculas)
+      final byName = jobProv.getOpenRequestsForProviderCategories(
+        allowedCategoryIds: const {},
+        allowedCategoryNames: const {'electricidad y redes'},
+      );
+      expect(byName.any((r) => r.id == reqElectricidad.id), isTrue);
+      expect(byName.any((r) => r.id == reqPlomeria.id), isFalse);
+
+      // Subfiltro por categoría no permitida -> lista vacía
+      final forbiddenFilter = jobProv.getOpenRequestsForProviderCategories(
+        allowedCategoryIds: const {'cat_plomeria'},
+        selectedCategoryId: 'cat_electricidad',
+      );
+      expect(forbiddenFilter, isEmpty);
+    });
+
+    test('AuthProvider.updateUserRole permite cambiar roles a otros usuarios y bloquea autocambio', () {
+      final authProv = AuthProvider();
+      final adminUser = UserModel(
+        id: 'admin_1',
+        name: 'Admin Principal',
+        email: 'admin@espoch.edu.ec',
+        phone: '0990000001',
+        role: UserRole.admin,
+        createdAt: DateTime(2026, 12, 1),
+      );
+      final regularUser = UserModel(
+        id: 'user_2',
+        name: 'Sofía Pérez',
+        email: 'sofia@espoch.edu.ec',
+        phone: '0990000002',
+        role: UserRole.cliente,
+        createdAt: DateTime(2026, 12, 2),
+      );
+
+      authProv.seedUsersForTest(
+        [adminUser, regularUser],
+        currentUser: adminUser,
+      );
+
+      // Promover cliente a Administrador
+      expect(authProv.updateUserRole('user_2', UserRole.admin), isTrue);
+      expect(
+        authProv.allUsers.firstWhere((u) => u.id == 'user_2').role,
+        equals(UserRole.admin),
+      );
+
+      // Cambiar a Prestador
+      expect(authProv.updateUserRole('user_2', UserRole.prestador), isTrue);
+      expect(
+        authProv.allUsers.firstWhere((u) => u.id == 'user_2').role,
+        equals(UserRole.prestador),
+      );
+
+      // Mismo rol no realiza cambios
+      expect(authProv.updateUserRole('user_2', UserRole.prestador), isFalse);
+
+      // Bloquea que el administrador cambie su propio rol activo
+      expect(authProv.updateUserRole('admin_1', UserRole.cliente), isFalse);
+      expect(
+        authProv.allUsers.firstWhere((u) => u.id == 'admin_1').role,
+        equals(UserRole.admin),
+      );
+    });
+
+    test('Sugerencias de nuevos oficios: valida duplicados, aprueba creando categoría y rechaza', () {
+      final catProv = CategoriesProvider(listenToFirestore: false);
+      final initialCount = catProv.categories.length;
+
+      // No permite sugerir un oficio que ya existe en el catálogo
+      expect(
+        catProv.validateSuggestionName('Plomería y Tuberías'),
+        isNotNull,
+      );
+
+      // Prestador envía sugerencia nueva
+      final sug = catProv.submitSuggestion(
+        name: 'Jardinería y Paisajismo',
+        description: 'Mantenimiento de áreas verdes y poda profesional.',
+        sampleTasks: const ['Poda de césped', 'Diseño de jardines'],
+        providerId: 'prov_sug_1',
+        providerName: 'Luis Ortega',
+        providerEmail: 'luis@riobamba.ec',
+      );
+      expect(sug, isNotNull);
+      expect(sug!.status, equals(CategorySuggestionStatus.pendiente));
+      expect(catProv.pendingSuggestions.length, equals(1));
+      expect(catProv.getSuggestionsByProvider('prov_sug_1').length, equals(1));
+
+      // Serialización ida y vuelta
+      final roundTrip = CategorySuggestion.fromJson(sug.toJson());
+      expect(roundTrip.suggestedName, equals('Jardinería y Paisajismo'));
+      expect(roundTrip.sampleTasks, equals(['Poda de césped', 'Diseño de jardines']));
+
+      // No permite duplicar una sugerencia pendiente con el mismo nombre
+      expect(
+        catProv.validateSuggestionName('jardinería y paisajismo'),
+        isNotNull,
+      );
+
+      // Admin aprueba la sugerencia -> se crea la nueva categoría en el catálogo
+      final createdCat = catProv.approveSuggestion(
+        suggestionId: sug.id,
+        finalName: 'Jardinería y Paisajismo',
+        finalDescription: 'Mantenimiento de áreas verdes, poda y riego.',
+        icon: Icons.yard_rounded,
+        subcategories: const ['Poda de césped', 'Diseño de jardines', 'Riego'],
+      );
+      expect(createdCat, isNotNull);
+      expect(catProv.categories.length, equals(initialCount + 1));
+      expect(catProv.pendingSuggestions, isEmpty);
+      expect(
+        catProv.suggestions.first.status,
+        equals(CategorySuggestionStatus.aprobada),
+      );
+      expect(
+        catProv.suggestions.first.createdCategoryId,
+        equals(createdCat!.id),
+      );
+
+      // Otra sugerencia rechazada por el admin
+      final sug2 = catProv.submitSuggestion(
+        name: 'Oficio de Prueba',
+        description: 'Descripción de prueba para rechazo.',
+        sampleTasks: const ['Tarea 1'],
+        providerId: 'prov_sug_1',
+        providerName: 'Luis Ortega',
+      );
+      expect(sug2, isNotNull);
+      expect(
+        catProv.rejectSuggestion(
+          suggestionId: sug2!.id,
+          adminNotes: 'Ya está cubierto en otra categoría.',
+        ),
+        isTrue,
+      );
+      expect(
+        catProv.suggestions.firstWhere((s) => s.id == sug2.id).status,
+        equals(CategorySuggestionStatus.rechazada),
+      );
     });
   });
 }

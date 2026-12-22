@@ -7,6 +7,7 @@ import '../core/constants/app_constants.dart';
 import '../core/utils/direct_launcher.dart';
 import '../models/service_offer_model.dart';
 import '../services/location_service.dart';
+import 'adaptive_map_tile_layer.dart';
 import 'brand_widgets.dart';
 
 class RiobambaMapWidget extends StatefulWidget {
@@ -256,31 +257,15 @@ class _RiobambaMapWidgetState extends State<RiobambaMapWidget> {
       children: [
         FlutterMap(
           mapController: _mapController,
-          options: const MapOptions(
+          options: MapOptions(
             initialCenter: AppConstants.riobambaCenter,
             initialZoom: AppConstants.defaultZoom,
             minZoom: AppConstants.minZoom,
             maxZoom: AppConstants.maxZoom,
+            backgroundColor: AdaptiveMapTileLayer.backgroundColorFor(context),
           ),
           children: [
-            TileLayer(
-              urlTemplate: AppConstants.osmTileUrl,
-              userAgentPackageName: AppConstants.userAgentPackageName,
-              tileBuilder: AppColors.isDark(context)
-                  ? (context, tileWidget, tile) {
-                      // Filtro nocturno Petróleo elegante para que el mapa no encandile
-                      return ColorFiltered(
-                        colorFilter: const ColorFilter.matrix(<double>[
-                          -0.86, 0, 0, 0, 218,
-                          0, -0.82, 0, 0, 232,
-                          0, 0, -0.78, 0, 240,
-                          0, 0, 0, 1, 0,
-                        ]),
-                        child: tileWidget,
-                      );
-                    }
-                  : null,
-            ),
+            const AdaptiveMapTileLayer(),
             MarkerLayer(
               markers: [
                 // Marker for Riobamba center reference

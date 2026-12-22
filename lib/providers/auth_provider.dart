@@ -675,6 +675,46 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Permite a un administrador asignar o cambiar el rol de otro usuario
+  /// registrado (`cliente`, `prestador` o `admin`) sin editar Firestore manualmente.
+  /// Bloquea el cambio del propio rol activo para evitar bloqueos accidentales.
+  bool updateUserRole(String userId, UserRole newRole) {
+    if (userId.isEmpty || _currentUser?.id == userId) {
+      return false;
+    }
+    final index = _allUsers.indexWhere((u) => u.id == userId);
+    if (index == -1) return false;
+
+    final current = _allUsers[index];
+    if (current.role == newRole) return false;
+
+    final updated = current.copyWith(role: newRole);
+    _allUsers[index] = updated;
+    notifyListeners();
+    try {
+      unawaited(
+        FirestoreService().saveUser(updated).catchError((Object e) {
+          debugPrint('[AuthProvider] Error al actualizar rol en Firestore: $e');
+        }),
+      );
+    } catch (e) {
+      debugPrint('[AuthProvider] Error al actualizar rol en Firestore: $e');
+    }
+    return true;
+  }
+
+  /// Carga usuarios en memoria únicamente para pruebas unitarias.
+  @visibleForTesting
+  void seedUsersForTest(List<UserModel> users, {UserModel? currentUser}) {
+    _allUsers
+      ..clear()
+      ..addAll(users);
+    if (currentUser != null) {
+      _currentUser = currentUser;
+    }
+    notifyListeners();
+  }
+
   /// Update worker aggregate rating (usa promedio exacto si se pasan las reseñas reales)
   void updateProviderRating(
     String providerId,

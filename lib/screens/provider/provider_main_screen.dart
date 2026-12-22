@@ -7,10 +7,12 @@ import '../../core/utils/direct_launcher.dart';
 import '../../core/utils/image_helper.dart';
 import '../../core/utils/notification_router.dart';
 import '../../core/utils/provider_ranking_helper.dart';
+import '../../models/category_suggestion_model.dart';
 import '../../models/service_offer_model.dart';
 import '../../models/service_order_model.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/categories_provider.dart';
 import '../../providers/notifications_provider.dart';
 import '../../providers/offers_provider.dart';
 import '../../providers/orders_provider.dart';
@@ -24,6 +26,7 @@ import '../../widgets/provider_earnings_card.dart';
 import '../../widgets/realtime_push_listener.dart';
 import '../../widgets/reviews_summary_card.dart';
 import '../../widgets/star_rating_widget.dart';
+import '../../widgets/suggest_category_dialog.dart';
 import '../common/order_chat_screen.dart';
 import '../common/order_detail_screen.dart';
 import '../common/top_providers_ranking_screen.dart';
@@ -607,6 +610,183 @@ class _ProviderMainScreenState extends State<ProviderMainScreen> {
               ),
             ),
           ),
+
+        // Card para sugerir nuevos oficios al administrador + estado de mis sugerencias
+        Builder(
+          builder: (ctx) {
+            final catProv = Provider.of<CategoriesProvider>(ctx);
+            final mySuggestions =
+                catProv.getSuggestionsByProvider(user?.id ?? '');
+            return Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceOf(ctx),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: AppColors.primaryOf(ctx).withValues(alpha: 0.30),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoftOf(ctx),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(
+                          Icons.lightbulb_outline_rounded,
+                          color: AppColors.primaryOf(ctx),
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '¿Tu oficio no está en el catálogo?',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                                color: AppColors.textPrimaryOf(ctx),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Sugiere un nuevo oficio para que el administrador lo verifique y lo habilite.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textSecondaryOf(ctx),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => showSuggestCategoryDialog(context),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: AppColors.primaryOf(ctx)),
+                          foregroundColor: AppColors.primaryOf(ctx),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          minimumSize: Size.zero,
+                        ),
+                        icon: const Icon(Icons.add_rounded, size: 15),
+                        label: const Text(
+                          'Sugerir',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (mySuggestions.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    const Divider(height: 1),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Mis sugerencias enviadas (${mySuggestions.length})',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textSecondaryOf(ctx),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    ...mySuggestions.take(3).map((s) {
+                      final Color statusBg;
+                      final Color statusFg;
+                      final String statusText;
+                      switch (s.status) {
+                        case CategorySuggestionStatus.pendiente:
+                          statusBg = AppColors.warningSoftOf(ctx);
+                          statusFg = AppColors.warningOf(ctx);
+                          statusText = 'PENDIENTE';
+                          break;
+                        case CategorySuggestionStatus.aprobada:
+                          statusBg = AppColors.successSoftOf(ctx);
+                          statusFg = AppColors.successOf(ctx);
+                          statusText = 'APROBADA';
+                          break;
+                        case CategorySuggestionStatus.rechazada:
+                          statusBg = AppColors.errorSoftOf(ctx);
+                          statusFg = AppColors.errorOf(ctx);
+                          statusText = 'RECHAZADA';
+                          break;
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    s.suggestedName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimaryOf(ctx),
+                                    ),
+                                  ),
+                                  if (s.adminNotes != null &&
+                                      s.adminNotes!.trim().isNotEmpty)
+                                    Text(
+                                      s.adminNotes!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: AppColors.textSecondaryOf(ctx),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusBg,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                statusText,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: statusFg,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
 
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,

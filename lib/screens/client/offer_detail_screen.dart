@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_constants.dart';
 import '../../core/utils/direct_launcher.dart';
 import '../../core/utils/image_helper.dart';
 import '../../models/report_model.dart';
@@ -20,6 +19,7 @@ import '../../providers/orders_provider.dart';
 import '../../services/content_moderation_service.dart';
 import '../../services/location_service.dart';
 import '../../services/storage_service.dart';
+import '../../widgets/adaptive_map_tile_layer.dart';
 import '../../widgets/brand_widgets.dart';
 import '../../widgets/location_picker_sheet.dart';
 import '../../widgets/reviews_summary_card.dart';
@@ -857,28 +857,14 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
                           options: MapOptions(
                             initialCenter: LatLng(offer.latitude, offer.longitude),
                             initialZoom: 15.0,
+                            backgroundColor:
+                                AdaptiveMapTileLayer.backgroundColorFor(context),
                             interactionOptions: const InteractionOptions(
                               flags: InteractiveFlag.none,
                             ),
                           ),
                           children: [
-                            TileLayer(
-                              urlTemplate: AppConstants.osmTileUrl,
-                              userAgentPackageName: AppConstants.userAgentPackageName,
-                              tileBuilder: AppColors.isDark(context)
-                                  ? (context, tileWidget, tile) {
-                                      return ColorFiltered(
-                                        colorFilter: const ColorFilter.matrix(<double>[
-                                          -0.86, 0, 0, 0, 218,
-                                          0, -0.82, 0, 0, 232,
-                                          0, 0, -0.78, 0, 240,
-                                          0, 0, 0, 1, 0,
-                                        ]),
-                                        child: tileWidget,
-                                      );
-                                    }
-                                  : null,
-                            ),
+                            const AdaptiveMapTileLayer(),
                             MarkerLayer(
                               markers: [
                                 Marker(

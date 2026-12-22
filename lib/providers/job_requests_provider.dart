@@ -49,6 +49,34 @@ class JobRequestsProvider extends ChangeNotifier {
     return open.where((r) => r.categoryId == categoryId).toList();
   }
 
+  /// Devuelve únicamente las solicitudes abiertas cuyas categorías coinciden
+  /// con los servicios que ofrece el prestador (por ID o nombre de categoría).
+  List<JobRequest> getOpenRequestsForProviderCategories({
+    required Set<String> allowedCategoryIds,
+    Set<String> allowedCategoryNames = const {},
+    String? selectedCategoryId,
+  }) {
+    if (allowedCategoryIds.isEmpty && allowedCategoryNames.isEmpty) {
+      return const [];
+    }
+    final normalizedNames = allowedCategoryNames
+        .map((n) => n.trim().toLowerCase())
+        .where((n) => n.isNotEmpty)
+        .toSet();
+
+    final matching = openRequests.where((r) {
+      final matchesId = allowedCategoryIds.contains(r.categoryId);
+      final matchesName =
+          normalizedNames.contains(r.categoryName.trim().toLowerCase());
+      return matchesId || matchesName;
+    });
+
+    if (selectedCategoryId == null || selectedCategoryId.isEmpty) {
+      return matching.toList();
+    }
+    return matching.where((r) => r.categoryId == selectedCategoryId).toList();
+  }
+
   List<JobRequest> getRequestsByClient(String clientId) {
     return _requests.where((r) => r.clientId == clientId).toList();
   }
