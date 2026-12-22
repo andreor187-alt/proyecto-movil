@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
 import '../core/constants/app_constants.dart';
 import '../services/location_service.dart';
+import 'adaptive_map_tile_layer.dart';
 
 class PickedWorkLocation {
   final double latitude;
@@ -105,8 +106,6 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = AppColors.isDark(context);
-
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -203,30 +202,14 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
                           initialZoom: 15.4,
                           minZoom: AppConstants.minZoom,
                           maxZoom: AppConstants.maxZoom,
+                          backgroundColor:
+                              AdaptiveMapTileLayer.backgroundColorFor(context),
                           onTap: (_, latLng) {
                             setState(() => _selectedPoint = latLng);
                           },
                         ),
                         children: [
-                          TileLayer(
-                            urlTemplate: AppConstants.osmTileUrl,
-                            userAgentPackageName:
-                                AppConstants.userAgentPackageName,
-                            tileBuilder: isDark
-                                ? (context, tileWidget, tile) {
-                                    return ColorFiltered(
-                                      colorFilter:
-                                          const ColorFilter.matrix(<double>[
-                                        -0.86, 0, 0, 0, 218,
-                                        0, -0.82, 0, 0, 232,
-                                        0, 0, -0.78, 0, 240,
-                                        0, 0, 0, 1, 0,
-                                      ]),
-                                      child: tileWidget,
-                                    );
-                                  }
-                                : null,
-                          ),
+                          const AdaptiveMapTileLayer(),
                           MarkerLayer(
                             markers: [
                               Marker(

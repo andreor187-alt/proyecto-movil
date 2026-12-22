@@ -16,6 +16,7 @@ import '../../providers/offers_provider.dart';
 import '../../services/content_moderation_service.dart';
 import '../../services/location_service.dart';
 import '../../services/storage_service.dart';
+import '../../widgets/adaptive_map_tile_layer.dart';
 import '../../widgets/brand_widgets.dart';
 
 /// Pantalla para que el Cliente publique una necesidad de trabajo (sin precio fijo)
@@ -257,8 +258,6 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
         : (activeCats.isNotEmpty ? activeCats.first.id : null);
     _selectedCategoryId ??= effectiveCatId;
 
-    final isDark = AppColors.isDark(context);
-
     return Scaffold(
       appBar: const BrandGradientAppBar(
         title: 'Publicar Necesidad',
@@ -476,6 +475,10 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
                                   initialZoom: 15.2,
                                   minZoom: AppConstants.minZoom,
                                   maxZoom: AppConstants.maxZoom,
+                                  backgroundColor:
+                                      AdaptiveMapTileLayer.backgroundColorFor(
+                                    context,
+                                  ),
                                   onTap: (_, latLng) {
                                     setState(() {
                                       _selectedPoint = latLng;
@@ -484,26 +487,7 @@ class _CreateJobRequestScreenState extends State<CreateJobRequestScreen> {
                                   },
                                 ),
                                 children: [
-                                  TileLayer(
-                                    urlTemplate: AppConstants.osmTileUrl,
-                                    userAgentPackageName:
-                                        AppConstants.userAgentPackageName,
-                                    tileBuilder: isDark
-                                        ? (context, tileWidget, tile) {
-                                            return ColorFiltered(
-                                              colorFilter: const ColorFilter.matrix(
-                                                <double>[
-                                                  -0.86, 0, 0, 0, 218,
-                                                  0, -0.82, 0, 0, 232,
-                                                  0, 0, -0.78, 0, 240,
-                                                  0, 0, 0, 1, 0,
-                                                ],
-                                              ),
-                                              child: tileWidget,
-                                            );
-                                          }
-                                        : null,
-                                  ),
+                                  const AdaptiveMapTileLayer(),
                                   MarkerLayer(
                                     markers: [
                                       Marker(

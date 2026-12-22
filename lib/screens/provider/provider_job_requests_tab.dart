@@ -15,6 +15,7 @@ import '../../providers/notifications_provider.dart';
 import '../../providers/offers_provider.dart';
 import '../../services/content_moderation_service.dart';
 import '../../services/location_service.dart';
+import '../../widgets/adaptive_map_tile_layer.dart';
 import '../../widgets/brand_widgets.dart';
 
 /// Pestaña del Prestador (estilo inDrive):
@@ -700,30 +701,15 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
       children: [
         FlutterMap(
           mapController: _mapController,
-          options: const MapOptions(
+          options: MapOptions(
             initialCenter: AppConstants.riobambaCenter,
             initialZoom: AppConstants.defaultZoom,
             minZoom: AppConstants.minZoom,
             maxZoom: AppConstants.maxZoom,
+            backgroundColor: AdaptiveMapTileLayer.backgroundColorFor(context),
           ),
           children: [
-            TileLayer(
-              urlTemplate: AppConstants.osmTileUrl,
-              userAgentPackageName: AppConstants.userAgentPackageName,
-              tileBuilder: isDark
-                  ? (context, tileWidget, tile) {
-                      return ColorFiltered(
-                        colorFilter: const ColorFilter.matrix(<double>[
-                          -0.86, 0, 0, 0, 218,
-                          0, -0.82, 0, 0, 232,
-                          0, 0, -0.78, 0, 240,
-                          0, 0, 0, 1, 0,
-                        ]),
-                        child: tileWidget,
-                      );
-                    }
-                  : null,
-            ),
+            const AdaptiveMapTileLayer(),
             MarkerLayer(
               markers: [
                 if (locService.currentPosition != null)
