@@ -12,6 +12,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/categories_provider.dart';
 import '../../providers/job_requests_provider.dart';
 import '../../providers/notifications_provider.dart';
+import '../../services/content_moderation_service.dart';
 import '../../services/location_service.dart';
 import '../../widgets/brand_widgets.dart';
 
@@ -463,6 +464,20 @@ class _ProviderJobRequestsTabState extends State<ProviderJobRequestsTab> {
                                 priceError = 'Ingresa un precio válido';
                               });
                               return;
+                            }
+
+                            final bidMsg = msgCtrl.text.trim();
+                            if (bidMsg.isNotEmpty) {
+                              final mod = ContentModerationService().evaluateLocally(
+                                title: '',
+                                description: bidMsg,
+                              );
+                              if (!mod.approved) {
+                                setSheetState(() {
+                                  priceError = mod.reason;
+                                });
+                                return;
+                              }
                             }
 
                             final jobReqProv = Provider.of<JobRequestsProvider>(

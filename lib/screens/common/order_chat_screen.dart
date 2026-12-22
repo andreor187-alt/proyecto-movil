@@ -117,6 +117,23 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
     if (text.isEmpty && imageUrl == null) return;
     if (_sending) return;
 
+    // Filtro preventivo de lenguaje ofensivo o contenido ilegal en mensajes de texto del chat
+    if (messageType == 'text' && text.isNotEmpty) {
+      final mod = ContentModerationService().evaluateLocally(
+        title: '',
+        description: text,
+      );
+      if (!mod.approved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(mod.reason),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+    }
+
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final notifProv = Provider.of<NotificationsProvider>(context, listen: false);
     final user = auth.currentUser;

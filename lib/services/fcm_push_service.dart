@@ -43,9 +43,11 @@ class FcmPushService {
   factory FcmPushService() => _instance;
   FcmPushService._internal();
 
-  /// URL opcional del Cloudflare Worker gratuito para envío FCM HTTP v1 con la app cerrada.
-  static const String _fcmDispatchUrl =
-      String.fromEnvironment('FCM_DISPATCH_URL', defaultValue: '');
+  /// URL del Cloudflare Worker gratuito para envío FCM HTTP v1 con la app cerrada.
+  static const String _fcmDispatchUrl = String.fromEnvironment(
+    'FCM_DISPATCH_URL',
+    defaultValue: 'https://fleamarket-fcm-push.materex2003.workers.dev',
+  );
 
   /// Clave VAPID opcional para Web Push FCM (Firebase Console -> Cloud Messaging -> Web Push certificates).
   static const String _webVapidKey =
