@@ -6,6 +6,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/utils/image_helper.dart';
 import '../../core/utils/notification_router.dart';
 import '../../models/category_model.dart';
+import '../../models/category_suggestion_model.dart';
 import '../../models/job_request_model.dart';
 import '../../models/report_model.dart';
 import '../../models/review_model.dart';
@@ -1191,11 +1192,13 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
     final admin = Provider.of<AdminProvider>(context);
+    final catProv = Provider.of<CategoriesProvider>(context);
     final notifProv = Provider.of<NotificationsProvider>(context);
     final adminUserId = auth.currentUser?.id ?? 'admin';
     final unreadNotifs = notifProv.getUnreadCount(adminUserId);
     final pendingCedulasCount = auth.pendingVerifications.length;
     final pendingReportsCount = admin.pendingReports.length;
+    final pendingSuggestionsCount = catProv.pendingSuggestions.length;
 
     return RealtimePushListener(
       userId: adminUserId,
@@ -1392,10 +1395,12 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
           badgeCount: pendingReportsCount,
           badgeColor: AppColors.error,
         ),
-        const AdaptiveNavItem(
+        AdaptiveNavItem(
           icon: Icons.category_outlined,
           selectedIcon: Icons.category_rounded,
           label: 'Oficios',
+          badgeCount: pendingSuggestionsCount,
+          badgeColor: AppColors.secondary,
         ),
         const AdaptiveNavItem(
           icon: Icons.receipt_long_outlined,
@@ -3211,6 +3216,11 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
 
   Widget _buildCategoriesManagementTab() {
     final catProv = Provider.of<CategoriesProvider>(context);
+    final pendingSuggestions = catProv.pendingSuggestions;
+    final reviewedSuggestions = catProv.suggestions
+        .where((s) => s.status != CategorySuggestionStatus.pendiente)
+        .take(5)
+        .toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
@@ -3229,9 +3239,9 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
                       color: AppColors.textPrimaryOf(context),
                     ),
                   ),
-                  SizedBox(height: 2),
+                  const SizedBox(height: 2),
                   Text(
-                    'Activa categorías y administra subcategorías en Riobamba.',
+                    'Activa categorías, revisa sugerencias de prestadores y administra subcategorías.',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondaryOf(context),
@@ -3255,6 +3265,264 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
           ],
         ),
         const SizedBox(height: 16),
+
+        // Sección de Sugerencias de Nuevos Oficios enviadas por Prestadores
+        Container(
+          margin: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceOf(context),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: pendingSuggestions.isNotEmpty
+                  ? AppColors.secondary.withValues(alpha: 0.45)
+                  : AppColors.borderOf(context),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: pendingSuggestions.isNotEmpty
+                          ? AppColors.secondarySoftOf(context)
+                          : AppColors.primarySoftOf(context),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(
+                      Icons.lightbulb_rounded,
+                      size: 19,
+                      color: pendingSuggestions.isNotEmpty
+                          ? AppColors.secondaryOf(context)
+                          : AppColors.primaryOf(context),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Sugerencias de Prestadores (${pendingSuggestions.length} pendientes)',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimaryOf(context),
+                          ),
+                        ),
+                        Text(
+                          'Verifica y aprueba nuevos oficios propuestos para expandir el catálogo.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.textSecondaryOf(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (pendingSuggestions.isEmpty)
+                Text(
+                  'No hay sugerencias pendientes por revisar en este momento.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondaryOf(context),
+                  ),
+                )
+              else
+                ...pendingSuggestions.map((s) {
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.elevatedOf(context),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.borderOf(context)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                s.suggestedName,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimaryOf(context),
+                                ),
+                              ),
+                            ),
+                            _buildMetaBadge(
+                              text: 'PENDIENTE',
+                              bg: AppColors.warningSoftOf(context),
+                              fg: AppColors.warningOf(context),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Sugerido por ${s.providerName} • ${DateFormat("dd/MM/yyyy").format(s.createdAt)}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryOf(context),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          s.description,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondaryOf(context),
+                          ),
+                        ),
+                        if (s.sampleTasks.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 5,
+                            children: s.sampleTasks
+                                .map(
+                                  (task) => Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surfaceOf(context),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: AppColors.borderOf(context),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      task,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textPrimaryOf(context),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            OutlinedButton(
+                              onPressed: () =>
+                                  _showRejectSuggestionDialog(context, s),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: AppColors.error),
+                                foregroundColor: AppColors.error,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                minimumSize: Size.zero,
+                              ),
+                              child: const Text(
+                                'Rechazar',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ElevatedButton.icon(
+                              onPressed: () => _showAddCategoryDialog(
+                                context,
+                                suggestion: s,
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.success,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                minimumSize: Size.zero,
+                              ),
+                              icon: const Icon(
+                                Icons.check_circle_outline_rounded,
+                                size: 15,
+                              ),
+                              label: const Text(
+                                'Revisar y Crear',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              if (reviewedSuggestions.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                const Divider(height: 1),
+                const SizedBox(height: 8),
+                Text(
+                  'Historial reciente',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textSecondaryOf(context),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ...reviewedSuggestions.map((s) {
+                  final approved =
+                      s.status == CategorySuggestionStatus.aprobada;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${s.suggestedName} (${s.providerName})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondaryOf(context),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _buildMetaBadge(
+                          text: approved ? 'APROBADA' : 'RECHAZADA',
+                          bg: approved
+                              ? AppColors.successSoftOf(context)
+                              : AppColors.errorSoftOf(context),
+                          fg: approved
+                              ? AppColors.successOf(context)
+                              : AppColors.errorOf(context),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ],
+          ),
+        ),
 
         ...catProv.categories.map((cat) {
           final style = CategoryVisualStyle.resolve(
@@ -3587,10 +3855,19 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
     );
   }
 
-  void _showAddCategoryDialog(BuildContext context) {
-    final nameController = TextEditingController();
-    final descController = TextEditingController();
-    final subcatController = TextEditingController();
+  void _showAddCategoryDialog(
+    BuildContext context, {
+    CategorySuggestion? suggestion,
+  }) {
+    final nameController = TextEditingController(
+      text: suggestion?.suggestedName ?? '',
+    );
+    final descController = TextEditingController(
+      text: suggestion?.description ?? '',
+    );
+    final subcatController = TextEditingController(
+      text: suggestion != null ? suggestion.sampleTasks.join(', ') : '',
+    );
     IconData selectedIcon = CategoryVisualStyle.tradeIconCatalog.last.icon;
 
     showDialog(
@@ -3605,15 +3882,36 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
                 'Mantenimiento';
 
             return AlertDialog(
-              title: const Text(
-                'Nueva Categoría de Servicio',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              title: Text(
+                suggestion != null
+                    ? 'Aprobar y Crear Oficio'
+                    : 'Nueva Categoría de Servicio',
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (suggestion != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoftOf(context),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'Sugerido por ${suggestion.providerName}. Puedes ajustar el ícono, nombre o tareas antes de publicarlo en el catálogo.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimaryOf(context),
+                          ),
+                        ),
+                      ),
+                    ],
                     Text(
                       'Ícono seleccionado: $selectedLabel',
                       style: TextStyle(
@@ -3672,24 +3970,173 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
                         context,
                         listen: false,
                       );
-                      catProv.addCategory(
-                        name: name,
-                        description: desc,
-                        icon: selectedIcon,
-                        subcategories: subcats,
+                      final auth =
+                          Provider.of<AuthProvider>(context, listen: false);
+                      final admin =
+                          Provider.of<AdminProvider>(context, listen: false);
+                      final notif = Provider.of<NotificationsProvider>(
+                        context,
+                        listen: false,
                       );
+
+                      if (suggestion != null) {
+                        final created = catProv.approveSuggestion(
+                          suggestionId: suggestion.id,
+                          finalName: name,
+                          finalDescription: desc,
+                          icon: selectedIcon,
+                          subcategories: subcats,
+                        );
+                        if (created != null) {
+                          admin.addAuditLog(
+                            adminId: auth.currentUser?.id ?? 'admin',
+                            adminName: auth.currentUser?.name ?? 'Admin',
+                            action: 'Aprobación de Oficio Sugerido',
+                            target: name,
+                            details:
+                                'Sugerido por ${suggestion.providerName}. Subcategorías: ${subcats.join(", ")}.',
+                          );
+                          notif.addNotification(
+                            targetUserId: suggestion.providerId,
+                            title: '¡Tu sugerencia de oficio fue aprobada!',
+                            message:
+                                'El administrador creó el nuevo oficio "$name". Ya puedes publicar tus servicios en esta categoría.',
+                            type: 'category_suggestion',
+                            relatedId: created.id,
+                          );
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Oficio "$name" creado y prestador notificado.',
+                              ),
+                              backgroundColor: AppColors.success,
+                            ),
+                          );
+                        }
+                      } else {
+                        catProv.addCategory(
+                          name: name,
+                          description: desc,
+                          icon: selectedIcon,
+                          subcategories: subcats,
+                        );
+                      }
                       Navigator.pop(ctx);
                     }
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.secondary,
+                    backgroundColor: suggestion != null
+                        ? AppColors.success
+                        : AppColors.secondary,
                     foregroundColor: Colors.white,
                   ),
-                  child: const Text('Crear Categoría'),
+                  child: Text(
+                    suggestion != null
+                        ? 'Aprobar y Crear'
+                        : 'Crear Categoría',
+                  ),
                 ),
               ],
             );
           },
+        );
+      },
+    );
+  }
+
+  void _showRejectSuggestionDialog(
+    BuildContext context,
+    CategorySuggestion suggestion,
+  ) {
+    final reasonCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return AlertDialog(
+          title: const Text(
+            'Rechazar Sugerencia de Oficio',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '¿Rechazar el oficio "${suggestion.suggestedName}" sugerido por ${suggestion.providerName}?',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Motivo (opcional)',
+                  hintText: 'Ej. Ya existe dentro de otra categoría similar.',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final reason = reasonCtrl.text.trim();
+                final catProv =
+                    Provider.of<CategoriesProvider>(context, listen: false);
+                final auth = Provider.of<AuthProvider>(context, listen: false);
+                final admin =
+                    Provider.of<AdminProvider>(context, listen: false);
+                final notif =
+                    Provider.of<NotificationsProvider>(context, listen: false);
+
+                final rejected = catProv.rejectSuggestion(
+                  suggestionId: suggestion.id,
+                  adminNotes: reason.isNotEmpty ? reason : null,
+                );
+                if (rejected) {
+                  admin.addAuditLog(
+                    adminId: auth.currentUser?.id ?? 'admin',
+                    adminName: auth.currentUser?.name ?? 'Admin',
+                    action: 'Rechazo de Sugerencia de Oficio',
+                    target: suggestion.suggestedName,
+                    details: reason.isNotEmpty
+                        ? 'Motivo: $reason'
+                        : 'Sugerencia rechazada por el administrador.',
+                  );
+                  notif.addNotification(
+                    targetUserId: suggestion.providerId,
+                    title: 'Sugerencia de oficio revisada',
+                    message: reason.isNotEmpty
+                        ? 'Tu sugerencia "${suggestion.suggestedName}" no fue aprobada. Motivo: $reason'
+                        : 'Tu sugerencia "${suggestion.suggestedName}" no fue aprobada por el administrador.',
+                    type: 'category_suggestion',
+                    relatedId: suggestion.id,
+                  );
+                }
+
+                Navigator.pop(dialogCtx);
+                ScaffoldMessenger.of(this.context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Sugerencia "${suggestion.suggestedName}" rechazada.',
+                    ),
+                    backgroundColor: AppColors.error,
+                  ),
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.error,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Rechazar'),
+            ),
+          ],
         );
       },
     );

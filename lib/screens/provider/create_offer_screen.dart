@@ -8,6 +8,7 @@ import '../../providers/offers_provider.dart';
 import '../../services/content_moderation_service.dart';
 import '../../widgets/brand_widgets.dart';
 import '../../widgets/location_picker_sheet.dart';
+import '../../widgets/suggest_category_dialog.dart';
 
 class CreateOfferScreen extends StatefulWidget {
   final ServiceOffer? initialOffer;
@@ -264,7 +265,34 @@ class _CreateOfferScreenState extends State<CreateOfferScreen> {
                       });
                     },
                   ),
-                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => showSuggestCategoryDialog(context),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: Icon(
+                        Icons.lightbulb_outline_rounded,
+                        size: 15,
+                        color: AppColors.primaryOf(context),
+                      ),
+                      label: Text(
+                        '¿No encuentras tu oficio? Sugerir al administrador',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryOf(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
 
                   // Campo libre para que el prestador escriba su tarea específica + sugerencias rápidas
                   TextField(

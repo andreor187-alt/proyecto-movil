@@ -5,6 +5,7 @@ import '../models/user_model.dart';
 import '../models/service_offer_model.dart';
 import '../models/service_order_model.dart';
 import '../models/category_model.dart';
+import '../models/category_suggestion_model.dart';
 import '../models/review_model.dart';
 import '../models/report_model.dart';
 import '../models/audit_log_model.dart';
@@ -58,6 +59,9 @@ class FirestoreService {
 
   CollectionReference<Map<String, dynamic>> get blockedIpsCol =>
       _firestore.collection('blocked_ips');
+
+  CollectionReference<Map<String, dynamic>> get categorySuggestionsCol =>
+      _firestore.collection('category_suggestions');
 
   // ==========================================
   // TEST CONNECTION
@@ -378,5 +382,23 @@ class FirestoreService {
   Future<void> deleteBlockedIp(String ipAddress) async {
     final docId = ipAddress.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     await blockedIpsCol.doc(docId).delete();
+  }
+
+  // ==========================================
+  // CATEGORY SUGGESTIONS (Sugerencias de Oficios)
+  // ==========================================
+  Stream<List<CategorySuggestion>> streamCategorySuggestions() {
+    return categorySuggestionsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => CategorySuggestion.fromJson(d.data()))
+            .toList());
+  }
+
+  Future<void> saveCategorySuggestion(CategorySuggestion suggestion) async {
+    await categorySuggestionsCol
+        .doc(suggestion.id)
+        .set(suggestion.toJson(), SetOptions(merge: true));
   }
 }

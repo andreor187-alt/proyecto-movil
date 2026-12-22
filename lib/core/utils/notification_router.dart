@@ -77,6 +77,17 @@ class NotificationRouter {
         onSelectTab(2);
         return;
       }
+      if (type == 'category_suggestion' ||
+          lowerTitle.contains('sugerencia de oficio')) {
+        onSelectTab(3);
+        return;
+      }
+      _showNotificationDetailDialog(context, notification);
+      return;
+    }
+
+    if (type == 'category_suggestion' && role == UserRole.prestador) {
+      onSelectTab(0);
       _showNotificationDetailDialog(context, notification);
       return;
     }

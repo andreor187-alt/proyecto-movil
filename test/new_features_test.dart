@@ -7,6 +7,7 @@ import 'package:flea_market/core/utils/ecuador_cedula_validator.dart';
 import 'package:flea_market/core/utils/notification_router.dart';
 import 'package:flea_market/core/utils/password_validator.dart';
 import 'package:flea_market/core/utils/provider_ranking_helper.dart';
+import 'package:flea_market/models/category_suggestion_model.dart';
 import 'package:flea_market/models/job_request_model.dart';
 import 'package:flea_market/models/notification_model.dart';
 import 'package:flea_market/models/review_model.dart';
@@ -15,6 +16,7 @@ import 'package:flea_market/models/service_order_model.dart';
 import 'package:flea_market/models/user_model.dart';
 import 'package:flea_market/providers/admin_provider.dart';
 import 'package:flea_market/providers/auth_provider.dart';
+import 'package:flea_market/providers/categories_provider.dart';
 import 'package:flea_market/providers/job_requests_provider.dart';
 import 'package:flea_market/providers/notifications_provider.dart';
 import 'package:flea_market/providers/offers_provider.dart';
@@ -1161,6 +1163,83 @@ void main() {
       expect(
         authProv.allUsers.firstWhere((u) => u.id == 'admin_1').role,
         equals(UserRole.admin),
+      );
+    });
+
+    test('Sugerencias de nuevos oficios: valida duplicados, aprueba creando categoría y rechaza', () {
+      final catProv = CategoriesProvider(listenToFirestore: false);
+      final initialCount = catProv.categories.length;
+
+      // No permite sugerir un oficio que ya existe en el catálogo
+      expect(
+        catProv.validateSuggestionName('Plomería y Tuberías'),
+        isNotNull,
+      );
+
+      // Prestador envía sugerencia nueva
+      final sug = catProv.submitSuggestion(
+        name: 'Jardinería y Paisajismo',
+        description: 'Mantenimiento de áreas verdes y poda profesional.',
+        sampleTasks: const ['Poda de césped', 'Diseño de jardines'],
+        providerId: 'prov_sug_1',
+        providerName: 'Luis Ortega',
+        providerEmail: 'luis@riobamba.ec',
+      );
+      expect(sug, isNotNull);
+      expect(sug!.status, equals(CategorySuggestionStatus.pendiente));
+      expect(catProv.pendingSuggestions.length, equals(1));
+      expect(catProv.getSuggestionsByProvider('prov_sug_1').length, equals(1));
+
+      // Serialización ida y vuelta
+      final roundTrip = CategorySuggestion.fromJson(sug.toJson());
+      expect(roundTrip.suggestedName, equals('Jardinería y Paisajismo'));
+      expect(roundTrip.sampleTasks, equals(['Poda de césped', 'Diseño de jardines']));
+
+      // No permite duplicar una sugerencia pendiente con el mismo nombre
+      expect(
+        catProv.validateSuggestionName('jardinería y paisajismo'),
+        isNotNull,
+      );
+
+      // Admin aprueba la sugerencia -> se crea la nueva categoría en el catálogo
+      final createdCat = catProv.approveSuggestion(
+        suggestionId: sug.id,
+        finalName: 'Jardinería y Paisajismo',
+        finalDescription: 'Mantenimiento de áreas verdes, poda y riego.',
+        icon: Icons.yard_rounded,
+        subcategories: const ['Poda de césped', 'Diseño de jardines', 'Riego'],
+      );
+      expect(createdCat, isNotNull);
+      expect(catProv.categories.length, equals(initialCount + 1));
+      expect(catProv.pendingSuggestions, isEmpty);
+      expect(
+        catProv.suggestions.first.status,
+        equals(CategorySuggestionStatus.aprobada),
+      );
+      expect(
+        catProv.suggestions.first.createdCategoryId,
+        equals(createdCat!.id),
+      );
+
+      // Otra sugerencia rechazada por el admin
+      final sug2 = catProv.submitSuggestion(
+        name: 'Oficio de Prueba',
+        description: 'Descripción de prueba para rechazo.',
+        sampleTasks: const ['Tarea 1'],
+        providerId: 'prov_sug_1',
+        providerName: 'Luis Ortega',
+      );
+      expect(sug2, isNotNull);
+      expect(
+        catProv.rejectSuggestion(
+          suggestionId: sug2!.id,
+          adminNotes: 'Ya está cubierto en otra categoría.',
+        ),
+        isTrue,
+      );
+      expect(
+        catProv.suggestions.firstWhere((s) => s.id == sug2.id).status,
+        equals(CategorySuggestionStatus.rechazada),
       );
     });
   });
