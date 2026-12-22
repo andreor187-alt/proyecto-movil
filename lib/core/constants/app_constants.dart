@@ -11,13 +11,9 @@ class AppConstants {
   static const double minZoom = 11.0;
   static const double maxZoom = 18.0;
 
-  // OpenStreetMap Tile Server (Modo Claro)
+  // OpenStreetMap Tile Server (Gratuito sin API Key; en modo oscuro usa matriz Negro Grafito)
   static const String osmTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-
-  // CartoDB Dark Matter - Negro Grafito (Modo Oscuro nativo de alto contraste)
-  static const String darkGraphiteTileUrl =
-      'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-  static const Color darkMapBackground = Color(0xFF111317);
+  static const Color darkMapBackground = Color(0xFF121417);
   static const Color lightMapBackground = Color(0xFFE8ECEF);
 
   static const String userAgentPackageName = 'com.espoch.fleamarket.flea_market';
